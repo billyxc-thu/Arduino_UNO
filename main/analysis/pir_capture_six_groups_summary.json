@@ -1,0 +1,308 @@
+[
+  {
+    "idx": 1,
+    "actual": "DEPART",
+    "trial": 1,
+    "n": 143,
+    "duration": 7152,
+    "baseline_med": 404,
+    "dev_min": -200,
+    "dev_max": 324,
+    "slope_min": -40,
+    "slope_max": 52,
+    "env_max": 284,
+    "order": "+-",
+    "inferred": "DEPART",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 549,
+        "end": 1499,
+        "n": 20,
+        "peak": 324,
+        "peak_t": 1049
+      },
+      {
+        "sign": -1,
+        "start": 1599,
+        "end": 4300,
+        "n": 55,
+        "peak": -200,
+        "peak_t": 2300
+      }
+    ],
+    "transitions": [
+      [
+        649,
+        "DEPART_WAIT_NEGATIVE",
+        "POSSIBLE_DEPART",
+        1
+      ],
+      [
+        1649,
+        "DEPART",
+        "DEPART",
+        1
+      ]
+    ],
+    "final": "DEPART",
+    "program_correct": true,
+    "start_sample_ms": 18358,
+    "end_sample_ms": 25462
+  },
+  {
+    "idx": 2,
+    "actual": "APPROACH",
+    "trial": 1,
+    "n": 156,
+    "duration": 7767,
+    "baseline_med": 400.0,
+    "dev_min": -316,
+    "dev_max": 159,
+    "slope_min": -33,
+    "slope_max": 38,
+    "env_max": 279,
+    "order": "-+",
+    "inferred": "APPROACH",
+    "runs": [
+      {
+        "sign": -1,
+        "start": 1014,
+        "end": 2214,
+        "n": 25,
+        "peak": -316,
+        "peak_t": 1714
+      },
+      {
+        "sign": 1,
+        "start": 2314,
+        "end": 4266,
+        "n": 40,
+        "peak": 159,
+        "peak_t": 2915
+      }
+    ],
+    "transitions": [
+      [
+        1114,
+        "APPROACH_WAIT_POSITIVE",
+        "POSSIBLE_APPROACH",
+        -1
+      ],
+      [
+        2364,
+        "APPROACH",
+        "APPROACH",
+        -1
+      ]
+    ],
+    "final": "APPROACH",
+    "program_correct": true,
+    "start_sample_ms": 43622,
+    "end_sample_ms": 51375
+  },
+  {
+    "idx": 3,
+    "actual": "DEPART",
+    "trial": 2,
+    "n": 128,
+    "duration": 6399,
+    "baseline_med": 397.0,
+    "dev_min": -212,
+    "dev_max": 319,
+    "slope_min": -44,
+    "slope_max": 47,
+    "env_max": 287,
+    "order": "+-",
+    "inferred": "DEPART",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 597,
+        "end": 1597,
+        "n": 21,
+        "peak": 319,
+        "peak_t": 1147
+      },
+      {
+        "sign": -1,
+        "start": 1697,
+        "end": 4098,
+        "n": 49,
+        "peak": -212,
+        "peak_t": 2197
+      }
+    ],
+    "transitions": [
+      [
+        697,
+        "DEPART_WAIT_NEGATIVE",
+        "POSSIBLE_DEPART",
+        1
+      ],
+      [
+        1747,
+        "DEPART",
+        "DEPART",
+        1
+      ]
+    ],
+    "final": "DEPART",
+    "program_correct": true,
+    "start_sample_ms": 56478,
+    "end_sample_ms": 62830
+  },
+  {
+    "idx": 4,
+    "actual": "APPROACH",
+    "trial": 2,
+    "n": 116,
+    "duration": 5783,
+    "baseline_med": 397.0,
+    "dev_min": -291,
+    "dev_max": 178,
+    "slope_min": -31,
+    "slope_max": 37,
+    "env_max": 261,
+    "order": "-+",
+    "inferred": "APPROACH",
+    "runs": [
+      {
+        "sign": -1,
+        "start": 830,
+        "end": 2081,
+        "n": 26,
+        "peak": -291,
+        "peak_t": 1581
+      },
+      {
+        "sign": 1,
+        "start": 2181,
+        "end": 4182,
+        "n": 41,
+        "peak": 178,
+        "peak_t": 2732
+      }
+    ],
+    "transitions": [
+      [
+        980,
+        "APPROACH_WAIT_POSITIVE",
+        "POSSIBLE_APPROACH",
+        -1
+      ],
+      [
+        2231,
+        "APPROACH",
+        "APPROACH",
+        -1
+      ]
+    ],
+    "final": "APPROACH",
+    "program_correct": true,
+    "start_sample_ms": 66732,
+    "end_sample_ms": 72485
+  },
+  {
+    "idx": 5,
+    "actual": "DEPART",
+    "trial": 3,
+    "n": 133,
+    "duration": 6618,
+    "baseline_med": 395,
+    "dev_min": -204,
+    "dev_max": 294,
+    "slope_min": -38,
+    "slope_max": 37,
+    "env_max": 266,
+    "order": "+-",
+    "inferred": "DEPART",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 465,
+        "end": 1465,
+        "n": 21,
+        "peak": 294,
+        "peak_t": 965
+      },
+      {
+        "sign": -1,
+        "start": 1565,
+        "end": 3917,
+        "n": 48,
+        "peak": -204,
+        "peak_t": 2166
+      }
+    ],
+    "transitions": [
+      [
+        565,
+        "DEPART_WAIT_NEGATIVE",
+        "POSSIBLE_DEPART",
+        1
+      ],
+      [
+        1615,
+        "DEPART",
+        "DEPART",
+        1
+      ]
+    ],
+    "final": "DEPART",
+    "program_correct": true,
+    "start_sample_ms": 75788,
+    "end_sample_ms": 82391
+  },
+  {
+    "idx": 6,
+    "actual": "APPROACH",
+    "trial": 3,
+    "n": 134,
+    "duration": 6686,
+    "baseline_med": 396.0,
+    "dev_min": -340,
+    "dev_max": 182,
+    "slope_min": -44,
+    "slope_max": 42,
+    "env_max": 293,
+    "order": "-+",
+    "inferred": "APPROACH",
+    "runs": [
+      {
+        "sign": -1,
+        "start": 984,
+        "end": 2084,
+        "n": 23,
+        "peak": -340,
+        "peak_t": 1584
+      },
+      {
+        "sign": 1,
+        "start": 2184,
+        "end": 4186,
+        "n": 41,
+        "peak": 182,
+        "peak_t": 2735
+      }
+    ],
+    "transitions": [
+      [
+        1084,
+        "APPROACH_WAIT_POSITIVE",
+        "POSSIBLE_APPROACH",
+        -1
+      ],
+      [
+        2234,
+        "APPROACH",
+        "APPROACH",
+        -1
+      ]
+    ],
+    "final": "APPROACH",
+    "program_correct": true,
+    "start_sample_ms": 83992,
+    "end_sample_ms": 90644
+  }
+]

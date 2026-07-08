@@ -1,0 +1,45 @@
+unt=15
+
+OTION_END | Time=327331 ms | Duration=1300 ms | PeakAbsY=52 | PeakEnergy=60 | Direction=UNKNOWN | PairGap=0 ms | EventCount=15
+
+��
+RE200B阶段A：动态基线双向运动检测器
+
+仅读取A2；不使用超声波、电机、LED、蜂鸣器或OLED。
+
+六组实验采用g/e手动标记，记录期间自动输出50 ms CSV。
+
+
+========== Stage A experiment commands ==========
+
+h：帮助
+
+p：单次输出当前状态和阈值
+
+c：重新执行5秒空场标定
+
+1：APPROACH 第一次
+
+2：APPROACH 第二次
+
+3：APPROACH 第三次
+
+4：DEPART 第一次
+
+5：DEPART 第二次
+
+6：DEPART 第三次
+
+g：开始本轮；
+
+e：到达终点时输入；随后保持静止4秒
+
+x：中止本轮记录
+
+方向规则：负峰→正峰=APPROACH，正峰→负峰=DEPART。
+
+CSV仅在实验记录期间每50 ms输出；无需输入v。
+
+=================================================
+
+

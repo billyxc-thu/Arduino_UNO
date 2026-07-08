@@ -1,0 +1,95 @@
+{
+  "source_files": [
+    "C:\\Users\\Cao Jingxing\\OneDrive\\文档\\PlatformIO\\Projects\\Arduino Uno\\pir_test\\logs\\device-monitor-260703-202355.log"
+  ],
+  "record_count": 6,
+  "filter": {
+    "sample_interval_ms": 50,
+    "median_window_size": 3,
+    "lowpass_alpha": 0.35,
+    "envelope_alpha": 0.25
+  },
+  "segmentation": {
+    "noise_sigma_adc": 15.27,
+    "noise_sigma_dy_adc": 4.59,
+    "quiet_abs_p95_adc": 3.0,
+    "quiet_abs_p99_adc": 3.8100000000000023,
+    "event_start_threshold_adc": 62,
+    "event_release_threshold_adc": 31,
+    "slope_threshold_adc_per_s": 368,
+    "envelope_rise_threshold_adc": 10,
+    "event_start_count": 2,
+    "quiet_time_ms": 2000,
+    "macro_merge_gap_ms": 5000
+  },
+  "template": {
+    "original_length": 160,
+    "compressed_length": 40,
+    "original_interval_ms": 50,
+    "compressed_interval_ms": 200,
+    "storage_bytes_progmem": 80
+  },
+  "validation": {
+    "minimum_correlation": 0.9294276977554283,
+    "minimum_score_margin": 0.48910844255801667,
+    "approach_accuracy": 1.0,
+    "depart_accuracy": 1.0,
+    "unknown_rate": 0.0,
+    "scores": [
+      {
+        "group": "APPROACH_2S",
+        "actual": "APPROACH",
+        "full_approach": 0.9915230139051614,
+        "full_depart": -0.9979290439319621,
+        "approach": 0.9917014740760683,
+        "depart": -0.9980733649339628,
+        "predicted": "APPROACH"
+      },
+      {
+        "group": "DEPART_2S",
+        "actual": "DEPART",
+        "full_approach": -0.9948689684311295,
+        "full_depart": 0.9894260233099254,
+        "approach": -0.9949476886530558,
+        "depart": 0.9896611634098142,
+        "predicted": "DEPART"
+      },
+      {
+        "group": "APPROACH_4S",
+        "actual": "APPROACH",
+        "full_approach": 0.9906308897692009,
+        "full_depart": -0.9932881597649523,
+        "approach": 0.9909075943960904,
+        "depart": -0.9934268345753566,
+        "predicted": "APPROACH"
+      },
+      {
+        "group": "DEPART_4S",
+        "actual": "DEPART",
+        "full_approach": -0.9931473106311695,
+        "full_depart": 0.992707732293657,
+        "approach": -0.9932426018484216,
+        "depart": 0.992846121128279,
+        "predicted": "DEPART"
+      },
+      {
+        "group": "APPROACH_6S",
+        "actual": "APPROACH",
+        "full_approach": 0.9731424176021175,
+        "full_depart": -0.9675893680546066,
+        "approach": 0.9738062929339083,
+        "depart": -0.9678111945283664,
+        "predicted": "APPROACH"
+      },
+      {
+        "group": "DEPART_6S",
+        "actual": "DEPART",
+        "full_approach": -0.9862166704411093,
+        "full_depart": 0.9849147949226451,
+        "approach": -0.9862009504249099,
+        "depart": 0.9850491025769486,
+        "predicted": "DEPART"
+      }
+    ]
+  }
+}

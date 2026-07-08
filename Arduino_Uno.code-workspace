@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "name": "main",
+      "path": "main"
+    },
+    {
+      "name": "oled_test",
+      "path": "oled_test"
+    }
+  ],
+  "settings": {}
+}

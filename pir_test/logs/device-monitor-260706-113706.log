@@ -1,0 +1,42 @@
+��
+RE200B阶段A：动态基线双向运动检测器
+仅读取A2；不使用超声波、电机、LED、蜂鸣器或OLED。
+六组实验采用g/e手动标记，记录期间自动输出50 ms CSV。
+
+========== Stage A experiment commands ==========
+h：帮助
+p：单次输出当前状态和阈值
+c：重新执行5秒空场标定
+1：APPROACH SLOW（人体慢速靠近）
+2：APPROACH MEDIUM（人体中速靠近）
+3：APPROACH FAST（人体快速靠近）
+4：DEPART SLOW（人体慢速远离）
+5：DEPART MEDIUM（人体中速远离）
+6：DEPART FAST（人体快速远离）
+g：开始本轮并立即运动
+e：到达终点时输入，立即结束并保存本轮
+方向规则：负峰→正峰=APPROACH，正峰→负峰=DEPART。
+CSV仅在实验记录期间每50 ms输出；无需输入v。
+=================================================
+
+[CAL] 开始5秒空场标定：请勿在传感器视场内移动。
+[CAL] 剩余 5 s
+[CAL] 剩余 4 s
+[CAL] 剩余 3 s
+[CAL] 剩余 2 s
+[CAL] 剩余 1 s
+[CAL] 剩余 0 s
+[CAL] 标定无效：samples=100 | span=141。检测到明显扰动，自动重新标定。
+
+[CAL] 开始5秒空场标定：请勿在传感器视场内移动。
+[CAL] 剩余 5 s
+[CAL] 剩余 4 s
+[CAL] 剩余 3 s
+[CAL] 剩余 2 s
+[CAL] 剩余 1 s
+[CAL] 剩余 0 s
+[CAL] 标定完成。
+[CAL] samples=100 | baseline=379.17 | sigma=10.72 | sigma_dy=19.85 | min=362 | max=393 | span=31
+[THRESHOLD] AMP_ON=45 | AMP_STRONG=80 | AMP_OFF=22 | DY_ON=80 | DY_OFF=40 | ENERGY_ON=125 | STABLE_SPAN=65
+[READY] 请选择实验组1~6，然后输入g开始记录。
+未知命令；输入h查看帮助。

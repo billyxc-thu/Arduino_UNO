@@ -1,0 +1,386 @@
+[
+  {
+    "file": "device-monitor-260706-153526.log",
+    "group": "DEPART_SLOW",
+    "trial": 1,
+    "target": "DEPART",
+    "speed": "SLOW",
+    "n": 401,
+    "dur": 20040,
+    "ymin": -202,
+    "ymax": 271,
+    "dymin": -60,
+    "dymax": 60,
+    "th": 33,
+    "order": "++-+",
+    "inferred": "UNKNOWN",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 181,
+        "end": 631,
+        "n": 10,
+        "peak": 111,
+        "peak_t": 481
+      },
+      {
+        "sign": 1,
+        "start": 931,
+        "end": 1581,
+        "n": 14,
+        "peak": 115,
+        "peak_t": 1181
+      },
+      {
+        "sign": -1,
+        "start": 2682,
+        "end": 4033,
+        "n": 28,
+        "peak": -148,
+        "peak_t": 3382
+      },
+      {
+        "sign": 1,
+        "start": 4733,
+        "end": 5283,
+        "n": 12,
+        "peak": 77,
+        "peak_t": 4883
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 54,
+      "DEPART": 347
+    },
+    "final_pred": "DEPART",
+    "last_non_unknown": "DEPART"
+  },
+  {
+    "file": "device-monitor-260706-153526.log",
+    "group": "DEPART_SLOW",
+    "trial": 2,
+    "target": "DEPART",
+    "speed": "SLOW",
+    "n": 401,
+    "dur": 20040,
+    "ymin": -409,
+    "ymax": 368,
+    "dymin": -131,
+    "dymax": 106,
+    "th": 33,
+    "order": "+-+-",
+    "inferred": "DEPART",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 31,
+        "end": 731,
+        "n": 15,
+        "peak": 209,
+        "peak_t": 431
+      },
+      {
+        "sign": -1,
+        "start": 831,
+        "end": 1782,
+        "n": 20,
+        "peak": -115,
+        "peak_t": 1081
+      },
+      {
+        "sign": 1,
+        "start": 1932,
+        "end": 2882,
+        "n": 20,
+        "peak": 86,
+        "peak_t": 2132
+      },
+      {
+        "sign": -1,
+        "start": 3183,
+        "end": 4333,
+        "n": 24,
+        "peak": -175,
+        "peak_t": 3683
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 17,
+      "DEPART": 384
+    },
+    "final_pred": "DEPART",
+    "last_non_unknown": "DEPART"
+  },
+  {
+    "file": "device-monitor-260706-153821.log",
+    "group": "DEPART_MEDIUM",
+    "trial": 1,
+    "target": "DEPART",
+    "speed": "MEDIUM",
+    "n": 401,
+    "dur": 20049,
+    "ymin": -363,
+    "ymax": 367,
+    "dymin": -74,
+    "dymax": 61,
+    "th": 41,
+    "order": "+---",
+    "inferred": "DEPART",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 540,
+        "end": 1791,
+        "n": 26,
+        "peak": 301,
+        "peak_t": 1140
+      },
+      {
+        "sign": -1,
+        "start": 1891,
+        "end": 4192,
+        "n": 47,
+        "peak": -169,
+        "peak_t": 2341
+      },
+      {
+        "sign": -1,
+        "start": 4742,
+        "end": 4942,
+        "n": 5,
+        "peak": -65,
+        "peak_t": 4842
+      },
+      {
+        "sign": -1,
+        "start": 5092,
+        "end": 6193,
+        "n": 23,
+        "peak": -221,
+        "peak_t": 5692
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 38,
+      "DEPART": 363
+    },
+    "final_pred": "DEPART",
+    "last_non_unknown": "DEPART"
+  },
+  {
+    "file": "device-monitor-260706-153821.log",
+    "group": "DEPART_SLOW",
+    "trial": 1,
+    "target": "DEPART",
+    "speed": "SLOW",
+    "n": 205,
+    "dur": 10236,
+    "ymin": -148,
+    "ymax": 272,
+    "dymin": -34,
+    "dymax": 40,
+    "th": 41,
+    "order": "-+--",
+    "inferred": "APPROACH",
+    "runs": [
+      {
+        "sign": -1,
+        "start": 532,
+        "end": 832,
+        "n": 7,
+        "peak": -118,
+        "peak_t": 682
+      },
+      {
+        "sign": 1,
+        "start": 1032,
+        "end": 2133,
+        "n": 23,
+        "peak": 272,
+        "peak_t": 1382
+      },
+      {
+        "sign": -1,
+        "start": 2283,
+        "end": 3033,
+        "n": 16,
+        "peak": -148,
+        "peak_t": 2583
+      },
+      {
+        "sign": -1,
+        "start": 3683,
+        "end": 5334,
+        "n": 34,
+        "peak": -119,
+        "peak_t": 4283
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 20,
+      "APPROACH": 185
+    },
+    "final_pred": "APPROACH",
+    "last_non_unknown": "APPROACH"
+  },
+  {
+    "file": "device-monitor-260706-154339.log",
+    "group": "DEPART_FAST",
+    "trial": 1,
+    "target": "DEPART",
+    "speed": "FAST",
+    "n": 180,
+    "dur": 8985,
+    "ymin": -233,
+    "ymax": 201,
+    "dymin": -38,
+    "dymax": 50,
+    "th": 33,
+    "order": "++-",
+    "inferred": "UNKNOWN",
+    "runs": [
+      {
+        "sign": 1,
+        "start": 531,
+        "end": 781,
+        "n": 6,
+        "peak": 121,
+        "peak_t": 581
+      },
+      {
+        "sign": 1,
+        "start": 881,
+        "end": 2182,
+        "n": 27,
+        "peak": 201,
+        "peak_t": 1331
+      },
+      {
+        "sign": -1,
+        "start": 2332,
+        "end": 4432,
+        "n": 43,
+        "peak": -233,
+        "peak_t": 2932
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 46,
+      "DEPART": 134
+    },
+    "final_pred": "DEPART",
+    "last_non_unknown": "DEPART"
+  },
+  {
+    "file": "device-monitor-260706-154339.log",
+    "group": "DEPART_MEDIUM",
+    "trial": 1,
+    "target": "DEPART",
+    "speed": "MEDIUM",
+    "n": 169,
+    "dur": 8435,
+    "ymin": -242,
+    "ymax": 340,
+    "dymin": -33,
+    "dymax": 78,
+    "th": 33,
+    "order": "--+-",
+    "inferred": "UNKNOWN",
+    "runs": [
+      {
+        "sign": -1,
+        "start": 330,
+        "end": 480,
+        "n": 4,
+        "peak": -42,
+        "peak_t": 380
+      },
+      {
+        "sign": -1,
+        "start": 831,
+        "end": 1081,
+        "n": 6,
+        "peak": -114,
+        "peak_t": 981
+      },
+      {
+        "sign": 1,
+        "start": 1181,
+        "end": 2432,
+        "n": 26,
+        "peak": 340,
+        "peak_t": 1531
+      },
+      {
+        "sign": -1,
+        "start": 2582,
+        "end": 4433,
+        "n": 38,
+        "peak": -242,
+        "peak_t": 3282
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 23,
+      "APPROACH": 146
+    },
+    "final_pred": "APPROACH",
+    "last_non_unknown": "APPROACH"
+  },
+  {
+    "file": "device-monitor-260706-154339.log",
+    "group": "DEPART_SLOW",
+    "trial": 1,
+    "target": "DEPART",
+    "speed": "SLOW",
+    "n": 200,
+    "dur": 9986,
+    "ymin": -181,
+    "ymax": 287,
+    "dymin": -37,
+    "dymax": 35,
+    "th": 33,
+    "order": "-+-+",
+    "inferred": "APPROACH",
+    "runs": [
+      {
+        "sign": -1,
+        "start": 632,
+        "end": 782,
+        "n": 4,
+        "peak": -52,
+        "peak_t": 632
+      },
+      {
+        "sign": 1,
+        "start": 932,
+        "end": 2282,
+        "n": 28,
+        "peak": 287,
+        "peak_t": 1832
+      },
+      {
+        "sign": -1,
+        "start": 2482,
+        "end": 5034,
+        "n": 52,
+        "peak": -181,
+        "peak_t": 4033
+      },
+      {
+        "sign": 1,
+        "start": 5534,
+        "end": 6084,
+        "n": 12,
+        "peak": 42,
+        "peak_t": 5784
+      }
+    ],
+    "pred_counts": {
+      "UNKNOWN": 19,
+      "APPROACH": 181
+    },
+    "final_pred": "APPROACH",
+    "last_non_unknown": "APPROACH"
+  }
+]
