@@ -21,8 +21,8 @@ struct ModeParameters
   uint32_t measurementPeriodUs;
 };
 
-constexpr ModeParameters LONG_RANGE_PARAMETERS = {10, 1800, 45000UL, 80000UL};
-constexpr ModeParameters PARKING_PARAMETERS = {10, 1800, 45000UL, 80000UL};
+constexpr ModeParameters LONG_RANGE_PARAMETERS = {10, 1458, 45000UL, 80000UL};
+constexpr ModeParameters PARKING_PARAMETERS = {10, 1458, 45000UL, 80000UL};
 
 volatile uint8_t halfCyclesRemaining = 0;
 volatile bool burstRunning = false;

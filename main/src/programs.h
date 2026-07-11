@@ -16,6 +16,13 @@ enum class VehicleState : uint8_t
   SENSOR_FAULT_STOP
 };
 
+enum class PedestrianMotion : uint8_t
+{
+  STABLE,
+  APPROACH,
+  DEPART
+};
+
 enum class RetreatLevel : uint8_t
 {
   NONE,
@@ -34,6 +41,7 @@ struct MotorDebugInfo
   float filteredDistanceCm;
   bool pirReady;
   bool pirThreat;
+  PedestrianMotion pedestrianMotion;
   int16_t lfCommandPwm;
   int16_t lrCommandPwm;
   int16_t rfCommandPwm;
@@ -65,6 +73,7 @@ const MotorDebugInfo &motorGetDebugInfo();
 // final vehicle-control state machine.
 void motorTestBegin();
 void motorTestUpdate();
+bool motorTestIsRunning();
 
 // PIR detection
 
@@ -159,8 +168,8 @@ void pirNotifyMotorChange(bool retreating);
 // Configure A3 as the shared warning lamp / active buzzer output and keep it off.
 void alarmBegin();
 
-// Update the non-blocking alarm cadence from the current PIR classification.
-void alarmUpdate(PirClass pirClass);
+// Update the non-blocking alarm cadence from the current vehicle state.
+void alarmUpdate(VehicleState vehicleState);
 
 // Return the current A3 output state for OLED ALM display.
 bool alarmIsOutputOn();

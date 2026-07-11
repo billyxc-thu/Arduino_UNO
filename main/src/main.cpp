@@ -4,71 +4,9 @@
 
 namespace
 {
-constexpr uint16_t SERIAL_PIR_REPORT_INTERVAL_MS = 100;
+constexpr uint16_t PIR_REPORT_INTERVAL_MS = 50;
 
 uint32_t lastPirReportMs = 0;
-
-const __FlashStringHelper *pirClassText(PirClass value)
-{
-  switch (value)
-  {
-  case PirClass::POSSIBLE_APPROACH: return F("POSSIBLE_APPROACH");
-  case PirClass::POSSIBLE_DEPART: return F("POSSIBLE_DEPART");
-  case PirClass::APPROACH: return F("APPROACH");
-  case PirClass::DEPART: return F("DEPART");
-  default: return F("UNKNOWN");
-  }
-}
-
-const __FlashStringHelper *pirEventStateText(PirEventState value)
-{
-  switch (value)
-  {
-  case PirEventState::EVENT_ACTIVE: return F("EVENT_ACTIVE");
-  case PirEventState::EVENT_RECOVERY: return F("EVENT_RECOVERY");
-  default: return F("IDLE");
-  }
-}
-
-PirClass alarmClassFor(const PirReading &pir)
-{
-  if (!pirReady() || pir.eventState == PirEventState::IDLE)
-  {
-    return PirClass::UNKNOWN;
-  }
-  return pir.pirClass;
-}
-
-void printPirReportIfDue(const PirReading &pir)
-{
-  const uint32_t nowMs = millis();
-  if (static_cast<uint32_t>(nowMs - lastPirReportMs) <
-      SERIAL_PIR_REPORT_INTERVAL_MS)
-  {
-    return;
-  }
-  lastPirReportMs = nowMs;
-
-  Serial.print(nowMs);
-  Serial.print(F(","));
-  Serial.print(pirReady() ? 1 : 0);
-  Serial.print(F(","));
-  Serial.print(pir.motionDetected ? 1 : 0);
-  Serial.print(F(","));
-  Serial.print(pirClassText(pir.pirClass));
-  Serial.print(F(","));
-  Serial.print(pirEventStateText(pir.eventState));
-  Serial.print(F(","));
-  Serial.print(pir.rawAdc);
-  Serial.print(F(","));
-  Serial.print(pir.deviation);
-  Serial.print(F(","));
-  Serial.print(pir.envelope);
-  Serial.print(F(","));
-  Serial.print(pirGetStartThreshold());
-  Serial.print(F(","));
-  Serial.println(alarmIsOutputOn() ? 1 : 0);
-}
 
 WaveMeasurement displayMeasurementFromMotor(const MotorDebugInfo &motor)
 {
@@ -77,43 +15,84 @@ WaveMeasurement displayMeasurementFromMotor(const MotorDebugInfo &motor)
       0,
       motor.distanceValid ? motor.filteredDistanceCm : 0.0F};
 }
+
+void printPirReading(const PirReading &pir,
+                     const MotorDebugInfo &motor,
+                     uint32_t nowMs)
+{
+  Serial.print(nowMs);
+  Serial.print(',');
+  Serial.print(pir.ready ? 1 : 0);
+  Serial.print(',');
+  Serial.print(pir.rawAdc);
+  Serial.print(',');
+  Serial.print(pir.filteredAdc);
+  Serial.print(',');
+  Serial.print(pir.baseline);
+  Serial.print(',');
+  Serial.print(pir.deviation);
+  Serial.print(',');
+  Serial.print(pir.slope);
+  Serial.print(',');
+  Serial.print(pir.envelope);
+  Serial.print(',');
+  Serial.print(pirGetStartThreshold());
+  Serial.print(',');
+  Serial.print(static_cast<uint8_t>(pir.eventState));
+  Serial.print(',');
+  Serial.print(static_cast<uint8_t>(pir.pirClass));
+  Serial.print(',');
+  Serial.print(pir.motionDetected ? 1 : 0);
+  Serial.print(',');
+  Serial.print(static_cast<uint8_t>(motor.state));
+  Serial.print(',');
+  Serial.print(motor.lfCommandPwm);
+  Serial.print(',');
+  Serial.print(motor.lrCommandPwm);
+  Serial.print(',');
+  Serial.print(motor.rfCommandPwm);
+  Serial.print(',');
+  Serial.println(motor.rrCommandPwm);
 }
+} // namespace
 
 void setup()
 {
   Serial.begin(115200);
-  Serial.println(F("Full vehicle linkage test booting."));
 
-  Serial.println(F("Starting alarm..."));
+  // Keep every output inactive while the display and sensors start.
   alarmBegin();
-
-  Serial.println(F("Starting OLED..."));
   oledBegin();
-
-  Serial.println(F("Starting PIR..."));
   pirBegin();
-
-  Serial.println(F("Starting motor controller..."));
   motorBegin();
 
-  Serial.println(F("Full vehicle linkage test ready."));
-  Serial.println(F("time_ms,pir_ready,motion,pir_class,event_state,raw_adc,deviation,envelope,start_threshold,alarm_on"));
+  Serial.println(F("time_ms,pir_ready,raw_adc,filtered_adc,baseline,deviation,slope,envelope,start_threshold,event_state,pir_class,motion,vehicle_state,lf_pwm,lr_pwm,rf_pwm,rr_pwm"));
 }
 
 void loop()
 {
+  // This services the motor state machine, PIR and ultrasonic ranging.
   motorUpdate();
 
+  const VehicleState vehicleState = motorGetState();
+  alarmUpdate(vehicleState);
+
   const PirReading &pir = pirGetReading();
-  alarmUpdate(alarmClassFor(pir));
   const MotorDebugInfo &motor = motorGetDebugInfo();
   const WaveMeasurement measurement = displayMeasurementFromMotor(motor);
 
   oledShowStatus(measurement,
-                 motorGetState(),
+                 vehicleState,
                  pir.rawAdc,
                  pir.motionDetected,
                  alarmIsOutputOn());
 
-  printPirReportIfDue(pir);
+  const uint32_t nowMs = millis();
+  if (vehicleState == VehicleState::STARTUP_WAIT &&
+      static_cast<uint32_t>(nowMs - lastPirReportMs) >=
+      PIR_REPORT_INTERVAL_MS)
+  {
+    lastPirReportMs = nowMs;
+    printPirReading(pir, motor, nowMs);
+  }
 }

@@ -7,23 +7,23 @@ namespace
 constexpr uint8_t ALARM_PIN = A3;
 
 // Alarm cadence tuning point:
-// POSSIBLE_APPROACH: 1 Hz blink/beep = 1000 ms period, 500 ms half-period.
-// APPROACH:          2 Hz blink/beep = 500 ms period, 250 ms half-period.
-constexpr uint16_t POSSIBLE_APPROACH_HALF_PERIOD_MS = 500;
-constexpr uint16_t APPROACH_HALF_PERIOD_MS = 250;
+// STOP:    1 Hz blink/beep = 1000 ms period, 500 ms half-period.
+// RETREAT: 2 Hz blink/beep = 500 ms period, 250 ms half-period.
+constexpr uint16_t STOP_HALF_PERIOD_MS = 500;
+constexpr uint16_t RETREAT_HALF_PERIOD_MS = 250;
 
 bool alarmOutputOn = false;
 uint16_t activeHalfPeriodMs = 0;
 uint32_t lastToggleMs = 0;
 
-uint16_t halfPeriodFor(PirClass pirClass)
+uint16_t halfPeriodFor(VehicleState vehicleState)
 {
-  switch (pirClass)
+  switch (vehicleState)
   {
-  case PirClass::POSSIBLE_APPROACH:
-    return POSSIBLE_APPROACH_HALF_PERIOD_MS;
-  case PirClass::APPROACH:
-    return APPROACH_HALF_PERIOD_MS;
+  case VehicleState::PEDESTRIAN_STOP:
+    return STOP_HALF_PERIOD_MS;
+  case VehicleState::PEDESTRIAN_RETREAT:
+    return RETREAT_HALF_PERIOD_MS;
   default:
     return 0;
   }
@@ -44,9 +44,9 @@ void alarmBegin()
   setAlarmOutput(false);
 }
 
-void alarmUpdate(PirClass pirClass)
+void alarmUpdate(VehicleState vehicleState)
 {
-  const uint16_t halfPeriodMs = halfPeriodFor(pirClass);
+  const uint16_t halfPeriodMs = halfPeriodFor(vehicleState);
   const uint32_t nowMs = millis();
 
   if (halfPeriodMs == 0)

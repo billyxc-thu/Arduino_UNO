@@ -15,6 +15,7 @@ namespace
 constexpr uint8_t PIR_PIN = A2;
 constexpr uint16_t SAMPLE_INTERVAL_MS = 50;
 constexpr uint8_t MEDIAN_WINDOW_SIZE = 3;
+constexpr bool PIR_STATUS_SERIAL_OUTPUT = false;
 // Q8 系数 90/256 = 0.3516，对应离线分析 FILTER_COEFFICIENT=0.35。
 constexpr uint8_t FILTER_COEFFICIENT_Q8 = 90;
 // 无事件且稳定时，基线每次只修正误差的 1/256。
@@ -24,13 +25,13 @@ constexpr uint16_t BASELINE_UPDATE_RATE = 256;
 // 有效第一波瓣通常在 |deviation|≈25 ADC 后稳定出现；
 // 宏事件启动稍高于波瓣阈值，避免静态噪声触发，同时不再等到旧版 62 ADC。
 // 启动时仍会用现场5秒静态噪声向上修正，绝不低于这些下限。
-constexpr uint16_t EVENT_START_THRESHOLD = 45;
-constexpr uint16_t EVENT_RELEASE_THRESHOLD = 20;
+constexpr uint16_t EVENT_START_THRESHOLD = 0;
+constexpr uint16_t EVENT_RELEASE_THRESHOLD = 1;
 constexpr uint8_t EVENT_START_COUNT = 2;
 constexpr uint8_t EVENT_RELEASE_COUNT = 4;
 constexpr uint16_t QUIET_TIME_MS = 2000;
-constexpr int16_t SLOPE_THRESHOLD = 19;       // ADC/50 ms
-constexpr uint16_t ENVELOPE_RISE_THRESHOLD = 10;
+constexpr int16_t SLOPE_THRESHOLD = 0;       // ADC/50 ms
+constexpr uint16_t ENVELOPE_RISE_THRESHOLD = 0;
 
 constexpr uint16_t CALIBRATION_TIME_MS = 5000;
 // Four-module linkage adds wave/OLED blocking windows, so the 50 ms sampler can
@@ -329,7 +330,7 @@ void markSequenceUnknown(uint32_t nowMs, FirstActionReason reason)
                   reason);
 }
 
-int8_t strongStartLobeSign()
+int8_t __attribute__((unused)) strongStartLobeSign()
 {
   const uint16_t strongDeviationThreshold =
       max(startThreshold,
@@ -449,7 +450,7 @@ void classifyCapturedWaveform()
   completeClassificationDone = true;
 }
 
-void appendEventValue(int16_t deviation)
+void __attribute__((unused)) appendEventValue(int16_t deviation)
 {
   if (eventSampleCount >= PIR_TEMPLATE_LENGTH)
     return;
@@ -504,36 +505,7 @@ void beginEvent(uint32_t nowMs, bool fromStableIdle)
   fastEvidenceCount = 0;
   newPhaseEvidenceCount = 0;
 
-  if (!firstActionEnabled)
-  {
-    const int8_t strongStartSign = strongStartLobeSign();
-    if (strongStartSign != 0)
-    {
-      firstActionEnabled = true;
-      lockFirstLobe(strongStartSign,
-                    100,
-                    nowMs,
-                    strongStartSign > 0
-                        ? FirstActionReason::POSITIVE_FIRST_WAVE
-                        : FirstActionReason::NEGATIVE_FIRST_WAVE);
-    }
-    else
-    {
-      reading.firstAction = PirFirstAction::UNKNOWN;
-      reading.firstActionLocked = true;
-      reading.firstActionTimeMs = nowMs;
-      reading.lobeSequenceState = PirLobeSequenceState::SEQUENCE_UNKNOWN;
-      firstActionReason = FirstActionReason::UNSTABLE_START;
-    }
-  }
-
-  const uint8_t oldest = recentCount == EVENT_PREROLL_SAMPLES ? recentIndex : 0;
-  for (uint8_t i = 0; i < recentCount; ++i)
-  {
-    const uint8_t index = static_cast<uint8_t>(
-        (oldest + i) % EVENT_PREROLL_SAMPLES);
-    appendEventValue(recentDeviation[index]);
-  }
+  (void)fromStableIdle;
 }
 
 void finishEvent(uint32_t nowMs)
@@ -541,14 +513,8 @@ void finishEvent(uint32_t nowMs)
   reading.eventState = PirEventState::IDLE;
   reading.motionDetected = false;
   lastEventEndMs = nowMs;
-  if (downsampleCount > 0 && eventSampleCount < PIR_TEMPLATE_LENGTH)
-  {
-    eventSamples[eventSampleCount++] =
-        static_cast<int16_t>(downsampleSum / downsampleCount);
-    downsampleCount = 0;
-    downsampleSum = 0;
-  }
-  classifyCapturedWaveform();
+  downsampleCount = 0;
+  downsampleSum = 0;
   startCount = 0;
   releaseCount = 0;
   fastEvidenceCount = 0;
@@ -574,7 +540,7 @@ bool isStableIdleBeforeEvent(uint32_t nowMs)
          static_cast<uint32_t>(nowMs - lastMotorChangeMs) > MOTOR_TRANSIENT_MS;
 }
 
-void updateFirstActionChannel(uint32_t nowMs)
+void __attribute__((unused)) updateFirstActionChannel(uint32_t nowMs)
 {
   if (!firstActionEnabled ||
       reading.eventState == PirEventState::IDLE)
@@ -719,7 +685,7 @@ void updateFirstActionChannel(uint32_t nowMs)
   }
 }
 
-void updateFastSafetyChannel(int16_t envelopeRise)
+void __attribute__((unused)) updateFastSafetyChannel(int16_t envelopeRise)
 {
   if (reading.eventState == PirEventState::IDLE ||
       reading.pirClass == PirClass::APPROACH ||
@@ -789,7 +755,7 @@ void updateFastSafetyChannel(int16_t envelopeRise)
     reading.pirClass = PirClass::POSSIBLE_APPROACH;
 }
 
-void updateNewPhaseChannel(uint32_t nowMs, int16_t envelopeRise)
+void __attribute__((unused)) updateNewPhaseChannel(uint32_t nowMs, int16_t envelopeRise)
 {
   if (reading.eventState != PirEventState::EVENT_RECOVERY)
   {
@@ -1107,15 +1073,18 @@ void finishCalibration(uint32_t nowMs)
   if (calibrationRaw.count < CALIBRATION_MIN_SAMPLES ||
       span > CALIBRATION_MAX_SPAN)
   {
-    Serial.print(F("PIR calibration disturbed (samples="));
-    Serial.print(calibrationRaw.count);
-    Serial.print(F("/"));
-    Serial.print(CALIBRATION_MIN_SAMPLES);
-    Serial.print(F(", span="));
-    Serial.print(span);
-    Serial.print(F("/"));
-    Serial.print(CALIBRATION_MAX_SPAN);
-    Serial.println(F("); restarting. Keep the sensing area still."));
+    if (PIR_STATUS_SERIAL_OUTPUT)
+    {
+      Serial.print(F("PIR calibration disturbed (samples="));
+      Serial.print(calibrationRaw.count);
+      Serial.print(F("/"));
+      Serial.print(CALIBRATION_MIN_SAMPLES);
+      Serial.print(F(", span="));
+      Serial.print(span);
+      Serial.print(F("/"));
+      Serial.print(CALIBRATION_MAX_SPAN);
+      Serial.println(F("); restarting. Keep the sensing area still."));
+    }
     startCalibration(nowMs);
     return;
   }
@@ -1124,7 +1093,7 @@ void finishCalibration(uint32_t nowMs)
   const float sigmaDifference = calibrationDifference.standardDeviation();
   startThreshold = max(
       EVENT_START_THRESHOLD,
-      static_cast<uint16_t>(ceil(4.0F * sigma)));
+      static_cast<uint16_t>(ceil(2.0F * sigma)));
   releaseThreshold = max(
       EVENT_RELEASE_THRESHOLD,
       static_cast<uint16_t>(ceil(2.0F * sigma)));
@@ -1170,12 +1139,15 @@ void finishCalibration(uint32_t nowMs)
   lastEventEndMs = nowMs - QUIET_TIME_MS;
   stableIdleReady = true;
   runState = DetectorRunState::RUNNING;
-  Serial.print(F("PIR ready: baseline="));
-  Serial.print(initial);
-  Serial.print(F(", start="));
-  Serial.print(startThreshold);
-  Serial.print(F(", release="));
-  Serial.println(releaseThreshold);
+  if (PIR_STATUS_SERIAL_OUTPUT)
+  {
+    Serial.print(F("PIR ready: baseline="));
+    Serial.print(initial);
+    Serial.print(F(", start="));
+    Serial.print(startThreshold);
+    Serial.print(F(", release="));
+    Serial.println(releaseThreshold);
+  }
 #if defined(ENABLE_DEBUG_OUTPUT)
   resetDebugChangeTracker();
   printDebugEventHeader();
@@ -1219,7 +1191,6 @@ void processSample(uint32_t nowMs, int16_t raw)
   }
   else
   {
-    appendEventValue(reading.deviation);
     if (reading.envelope < releaseThreshold)
     {
       if (releaseCount < 255) ++releaseCount;
@@ -1245,12 +1216,8 @@ void processSample(uint32_t nowMs, int16_t raw)
       finishEvent(nowMs);
   }
 
-  if (eventStartedNow || reading.eventState != PirEventState::IDLE)
-  {
-    updateFirstActionChannel(nowMs);
-    updateFastSafetyChannel(envelopeRise);
-    updateNewPhaseChannel(nowMs, envelopeRise);
-  }
+  (void)eventStartedNow;
+  (void)envelopeRise;
 
   if (reading.eventState == PirEventState::IDLE &&
       reading.envelope < releaseThreshold &&
@@ -1292,7 +1259,8 @@ void pirBegin()
   const uint32_t nowMs = millis();
   lastSampleMs = nowMs;
   startCalibration(nowMs);
-  Serial.println(F("PIR calibration: keep the sensing area still for 5 seconds."));
+  if (PIR_STATUS_SERIAL_OUTPUT)
+    Serial.println(F("PIR calibration: keep the sensing area still for 5 seconds."));
 }
 
 void pirUpdate()
@@ -1300,6 +1268,7 @@ void pirUpdate()
   const uint32_t nowMs = millis();
   if (static_cast<uint32_t>(nowMs - lastSampleMs) < SAMPLE_INTERVAL_MS)
     return;
+  lastSampleMs = nowMs;
   // 不伪造补采样；循环被阻塞时只记录真实取得的一点。
   lastSampleMs = nowMs;
   const int16_t raw = static_cast<int16_t>(analogRead(PIR_PIN));
@@ -1338,17 +1307,7 @@ uint16_t pirGetStartThreshold()
 
 bool pirHasApproachThreat()
 {
-  return reading.pirClass == PirClass::POSSIBLE_APPROACH ||
-         reading.pirClass == PirClass::APPROACH ||
-         reading.firstAction == PirFirstAction::POSSIBLE_APPROACH ||
-         reading.firstAction == PirFirstAction::APPROACH ||
-         reading.lobeSequenceState ==
-             PirLobeSequenceState::APPROACH_WAIT_POSITIVE ||
-         reading.lobeSequenceState ==
-             PirLobeSequenceState::APPROACH_CONFIRMED ||
-         reading.firstActionConflict ||
-         reading.sequenceConflict ||
-         reading.newPhaseType == PirNewPhaseType::NEW_APPROACH_EVIDENCE;
+  return false;
 }
 
 void pirNotifyMotorChange(bool retreating)

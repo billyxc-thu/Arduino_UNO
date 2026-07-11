@@ -115,6 +115,8 @@ uint32_t lastDisplayMs = 0;
 uint8_t rowTextCount = 0;
 uint8_t dataBytesInBlock = 0;
 bool dataBlockOpen = false;
+bool dataInverted = false;
+bool headerInverted = false;
 
 bool endTransmissionOk()
 {
@@ -146,6 +148,7 @@ uint8_t waitForDisplayAddress()
 
 void printProbeResult(uint8_t address, uint8_t result)
 {
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
   Serial.print(F("OLED final probe 0x"));
   Serial.print(address, HEX);
   Serial.print(F(": "));
@@ -158,6 +161,10 @@ void printProbeResult(uint8_t address, uint8_t result)
   case 5: Serial.println(F("I2C timeout")); break;
   default: Serial.println(result); break;
   }
+#else
+  (void)address;
+  (void)result;
+#endif
 }
 
 bool writeCommand(uint8_t command)
@@ -218,7 +225,7 @@ bool writeDataByte(uint8_t value)
     beginDataBlock();
   }
 
-  Wire.write(value);
+  Wire.write(dataInverted ? static_cast<uint8_t>(value ^ 0xFF) : value);
   ++dataBytesInBlock;
   return true;
 }
@@ -264,9 +271,10 @@ bool writeChar(char value)
   return writeDataByte(0x00);
 }
 
-bool beginTextRow(uint8_t page)
+bool beginTextRow(uint8_t page, bool inverted = false)
 {
   rowTextCount = 0;
+  dataInverted = inverted;
   return setPageColumn(page, 0);
 }
 
@@ -325,7 +333,9 @@ bool finishTextRow()
     if (!writeDataByte(0x00))
       return false;
   }
-  return flushDataBlock();
+  const bool ok = flushDataBlock();
+  dataInverted = false;
+  return ok;
 }
 
 bool writeUnsigned(uint16_t value)
@@ -377,15 +387,18 @@ const __FlashStringHelper *vehicleStateText(VehicleState state)
   }
 }
 
-bool drawHeader(VehicleState vehicleState)
+bool drawHeader(VehicleState vehicleState, bool inverted)
 {
   const __FlashStringHelper *stateText = vehicleStateText(vehicleState);
   const uint8_t stateLength = flashTextLength(stateText);
-  return beginTextRow(0) &&
+  const bool ok = beginTextRow(0, inverted) &&
          writeFlashText(F("OLED")) &&
          padTextTo(static_cast<uint8_t>(TEXT_COLUMNS - stateLength)) &&
          writeFlashText(stateText) &&
          finishTextRow();
+  if (ok)
+    headerInverted = inverted;
+  return ok;
 }
 
 bool drawDistance(float distanceCm)
@@ -422,7 +435,7 @@ bool drawScreen(VehicleState vehicleState,
                 bool motionDetected,
                 bool alarmOn)
 {
-  return drawHeader(vehicleState) &&
+  return drawHeader(vehicleState, alarmOn) &&
          drawDistance(distanceCm) &&
          drawPir(pirRaw) &&
          drawMotionAlarm(motionDetected, alarmOn);
@@ -443,34 +456,45 @@ bool oledBegin()
   {
     printProbeResult(OLED_PRIMARY_ADDRESS, probeDevice(OLED_PRIMARY_ADDRESS));
     printProbeResult(OLED_FALLBACK_ADDRESS, probeDevice(OLED_FALLBACK_ADDRESS));
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
     Serial.println(F("OLED unavailable; display output disabled."));
+#endif
     return false;
   }
   displayAddress = address;
 
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
   Serial.print(F("OLED address selected: 0x"));
   Serial.println(address, HEX);
+#endif
 
   if (!writeCommandList(SH1106_INIT, sizeof(SH1106_INIT)))
   {
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
     Serial.println(F("OLED init command failed."));
     Serial.println(F("OLED unavailable; display output disabled."));
+#endif
     return false;
   }
   delay(100);
   if (!writeCommand(0xAF) || !clearDisplay())
   {
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
     Serial.println(F("OLED startup clear failed."));
     Serial.println(F("OLED unavailable; display output disabled."));
+#endif
     return false;
   }
 
   displayReady = true;
+  headerInverted = false;
   drawScreen(VehicleState::STARTUP_WAIT, NAN, 0, false, false);
   lastDisplayMs = millis();
 
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
   Serial.print(F("SH1106 OLED ready at 0x"));
   Serial.println(address, HEX);
+#endif
   return true;
 }
 
@@ -484,6 +508,18 @@ void oledShowStatus(const WaveMeasurement &measurement,
     return;
 
   const uint32_t nowMs = millis();
+  if (headerInverted != alarmOn)
+  {
+    if (!drawHeader(vehicleState, alarmOn))
+    {
+      displayReady = false;
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
+      Serial.println(F("OLED header blink update failed; display output disabled."));
+#endif
+      return;
+    }
+  }
+
   if (static_cast<uint32_t>(nowMs - lastDisplayMs) < DISPLAY_INTERVAL_MS)
     return;
   lastDisplayMs = nowMs;
@@ -498,6 +534,8 @@ void oledShowStatus(const WaveMeasurement &measurement,
                   alarmOn))
   {
     displayReady = false;
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
     Serial.println(F("OLED update failed; display output disabled."));
+#endif
   }
 }
