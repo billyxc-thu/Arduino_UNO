@@ -1093,7 +1093,7 @@ void finishCalibration(uint32_t nowMs)
   const float sigmaDifference = calibrationDifference.standardDeviation();
   startThreshold = max(
       EVENT_START_THRESHOLD,
-      static_cast<uint16_t>(ceil(2.0F * sigma)));
+      static_cast<uint16_t>(ceil(1.5F * sigma)));
   releaseThreshold = max(
       EVENT_RELEASE_THRESHOLD,
       static_cast<uint16_t>(ceil(2.0F * sigma)));

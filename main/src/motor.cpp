@@ -28,21 +28,21 @@ constexpr WheelPins RR_WHEEL = {10, 9, 6, false};
 
 // Four independent forward-speed trim entries. Tune these on the real chassis
 // to meet the 5 m straight-line requirement without mixing up wheel polarity.
-constexpr uint8_t LF_FORWARD_SPEED = 55;
-constexpr uint8_t LR_FORWARD_SPEED = 55;
-constexpr uint8_t RF_FORWARD_SPEED = 55;
-constexpr uint8_t RR_FORWARD_SPEED = 55;
+constexpr uint8_t LF_FORWARD_SPEED = 58;
+constexpr uint8_t LR_FORWARD_SPEED = 65;
+constexpr uint8_t RF_FORWARD_SPEED = 53;
+constexpr uint8_t RR_FORWARD_SPEED = 59;
 
 // Four independent base reverse speeds. Retreat levels scale these values;
 // PIR and ultrasonic readings never map directly to continuous PWM values.
-constexpr uint8_t LF_RETREAT_BASE_SPEED = 55;
-constexpr uint8_t LR_RETREAT_BASE_SPEED = 55;
-constexpr uint8_t RF_RETREAT_BASE_SPEED = 55;
+constexpr uint8_t LF_RETREAT_BASE_SPEED = 53;
+constexpr uint8_t LR_RETREAT_BASE_SPEED = 63;
+constexpr uint8_t RF_RETREAT_BASE_SPEED = 50;
 constexpr uint8_t RR_RETREAT_BASE_SPEED = 55;
 
-constexpr uint8_t RETREAT_SLOW_PERCENT = 75;
+constexpr uint8_t RETREAT_SLOW_PERCENT = 100;
 constexpr uint8_t RETREAT_NORMAL_PERCENT = 100;
-constexpr uint8_t RETREAT_URGENT_PERCENT = 120;
+constexpr uint8_t RETREAT_URGENT_PERCENT = 100;
 
 constexpr float PEDESTRIAN_DANGER_CM = 150.0F;
 constexpr float PEDESTRIAN_CLOSE_CM = 120.0F;
@@ -59,7 +59,7 @@ constexpr float TRANSIENT_LOW_DROP_CM = 25.0F;
 constexpr float PEDESTRIAN_TREND_DELTA_CM = 3.0F;
 
 constexpr uint16_t WAVE_MEASUREMENT_INTERVAL_MS = 60;
-constexpr uint16_t RETREAT_MIN_TIME_MS = 800;
+constexpr uint16_t RETREAT_MIN_TIME_MS = 1500;
 constexpr uint16_t PIR_REFRACTORY_MS = 0;
 constexpr uint16_t STOP_PIR_REFRACTORY_MS = 0;
 constexpr uint16_t DEBUG_INTERVAL_MS = 300;
