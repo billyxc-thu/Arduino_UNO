@@ -1,5 +1,6 @@
 #include <Arduino.h>
 
+#include "gyro.h"
 #include "programs.h"
 
 namespace
@@ -39,6 +40,12 @@ constexpr uint8_t LF_RETREAT_BASE_SPEED = 53;
 constexpr uint8_t LR_RETREAT_BASE_SPEED = 63;
 constexpr uint8_t RF_RETREAT_BASE_SPEED = 50;
 constexpr uint8_t RR_RETREAT_BASE_SPEED = 55;
+
+// Keep the correction sign independent from the sensor-axis sign. These are
+// the same signs used by the standalone gyro motor test and can be changed
+// independently after a chassis-direction test if necessary.
+constexpr int8_t GYRO_FORWARD_CORRECTION_SIGN = 1;
+constexpr int8_t GYRO_REVERSE_CORRECTION_SIGN = 1;
 
 constexpr uint8_t RETREAT_SLOW_PERCENT = 100;
 constexpr uint8_t RETREAT_NORMAL_PERCENT = 100;
@@ -170,6 +177,90 @@ void stopAllMotors()
   applyWheelCommands(0, 0, 0, 0);
 }
 
+uint8_t pwmHeadroomAbove(int16_t basePwm)
+{
+  if (basePwm <= 0)
+    return 255;
+  if (basePwm >= 255)
+    return 0;
+  return static_cast<uint8_t>(255 - basePwm);
+}
+
+uint8_t min4Uint8(uint8_t a, uint8_t b, uint8_t c, uint8_t d)
+{
+  const uint8_t left = a < b ? a : b;
+  const uint8_t right = c < d ? c : d;
+  return left < right ? left : right;
+}
+
+int16_t clampSignedCorrection(int16_t correction,
+                              uint8_t positiveLimit,
+                              uint8_t negativeLimit)
+{
+  if (correction > static_cast<int16_t>(positiveLimit))
+    return static_cast<int16_t>(positiveLimit);
+  if (correction < -static_cast<int16_t>(negativeLimit))
+    return -static_cast<int16_t>(negativeLimit);
+  return correction;
+}
+
+bool gyroCorrectionAvailable()
+{
+  return gyroHeadingHoldActive() && gyroReady() && gyroDataValid();
+}
+
+int16_t limitedForwardGyroCorrection()
+{
+  if (!gyroCorrectionAvailable())
+    return 0;
+
+  const int16_t correction = static_cast<int16_t>(
+      GYRO_FORWARD_CORRECTION_SIGN * gyroGetCorrectionPwm());
+  const uint8_t positiveLimit = min4Uint8(
+      LF_FORWARD_SPEED,
+      LR_FORWARD_SPEED,
+      pwmHeadroomAbove(RF_FORWARD_SPEED),
+      pwmHeadroomAbove(RR_FORWARD_SPEED));
+  const uint8_t negativeLimit = min4Uint8(
+      pwmHeadroomAbove(LF_FORWARD_SPEED),
+      pwmHeadroomAbove(LR_FORWARD_SPEED),
+      RF_FORWARD_SPEED,
+      RR_FORWARD_SPEED);
+  return clampSignedCorrection(correction, positiveLimit, negativeLimit);
+}
+
+int16_t limitedReverseGyroCorrection(uint8_t lfBase,
+                                     uint8_t lrBase,
+                                     uint8_t rfBase,
+                                     uint8_t rrBase)
+{
+  if (!gyroCorrectionAvailable())
+    return 0;
+
+  const int16_t correction = static_cast<int16_t>(
+      GYRO_REVERSE_CORRECTION_SIGN * gyroGetCorrectionPwm());
+  const uint8_t positiveLimit = min4Uint8(
+      pwmHeadroomAbove(lfBase),
+      pwmHeadroomAbove(lrBase),
+      rfBase,
+      rrBase);
+  const uint8_t negativeLimit = min4Uint8(
+      lfBase,
+      lrBase,
+      pwmHeadroomAbove(rfBase),
+      pwmHeadroomAbove(rrBase));
+  return clampSignedCorrection(correction, positiveLimit, negativeLimit);
+}
+
+int16_t clampPwmMagnitude(int16_t value)
+{
+  if (value < 0)
+    return 0;
+  if (value > 255)
+    return 255;
+  return value;
+}
+
 uint8_t scalePwm(uint8_t basePwm, uint8_t percent)
 {
   const uint16_t scaled =
@@ -190,23 +281,32 @@ uint8_t retreatPercentFor(RetreatLevel level)
 
 void driveForward()
 {
-  applyWheelCommands(LF_FORWARD_SPEED,
-                     LR_FORWARD_SPEED,
-                     RF_FORWARD_SPEED,
-                     RR_FORWARD_SPEED);
+  const int16_t correction = limitedForwardGyroCorrection();
+  applyWheelCommands(clampPwmMagnitude(
+                         static_cast<int16_t>(LF_FORWARD_SPEED - correction)),
+                     clampPwmMagnitude(
+                         static_cast<int16_t>(LR_FORWARD_SPEED - correction)),
+                     clampPwmMagnitude(
+                         static_cast<int16_t>(RF_FORWARD_SPEED + correction)),
+                     clampPwmMagnitude(
+                         static_cast<int16_t>(RR_FORWARD_SPEED + correction)));
 }
 
 void driveBackward(RetreatLevel level)
 {
   const uint8_t percent = retreatPercentFor(level);
-  applyWheelCommands(-static_cast<int16_t>(
-                         scalePwm(LF_RETREAT_BASE_SPEED, percent)),
-                     -static_cast<int16_t>(
-                         scalePwm(LR_RETREAT_BASE_SPEED, percent)),
-                     -static_cast<int16_t>(
-                         scalePwm(RF_RETREAT_BASE_SPEED, percent)),
-                     -static_cast<int16_t>(
-                         scalePwm(RR_RETREAT_BASE_SPEED, percent)));
+  const uint8_t lfBase = scalePwm(LF_RETREAT_BASE_SPEED, percent);
+  const uint8_t lrBase = scalePwm(LR_RETREAT_BASE_SPEED, percent);
+  const uint8_t rfBase = scalePwm(RF_RETREAT_BASE_SPEED, percent);
+  const uint8_t rrBase = scalePwm(RR_RETREAT_BASE_SPEED, percent);
+  const int16_t correction =
+      limitedReverseGyroCorrection(lfBase, lrBase, rfBase, rrBase);
+
+  applyWheelCommands(
+      -clampPwmMagnitude(static_cast<int16_t>(lfBase + correction)),
+      -clampPwmMagnitude(static_cast<int16_t>(lrBase + correction)),
+      -clampPwmMagnitude(static_cast<int16_t>(rfBase - correction)),
+      -clampPwmMagnitude(static_cast<int16_t>(rrBase - correction)));
 }
 
 RetreatLevel chooseRetreatLevel(bool pirThreat,
@@ -626,6 +726,7 @@ void transitionTo(VehicleState nextState,
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     resetPedestrianMotionTrend();
+    gyroStopHeadingHold();
     stopAllMotors();
     pirNotifyMotorChange(false);
     break;
@@ -634,6 +735,7 @@ void transitionTo(VehicleState nextState,
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     resetPedestrianMotionTrend();
+    gyroStartHeadingHold();
     driveForward();
     pirNotifyMotorChange(false);
     break;
@@ -642,6 +744,7 @@ void transitionTo(VehicleState nextState,
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     resetPedestrianMotionTrend();
+    gyroStopHeadingHold();
     stopAllMotors();
     pirNotifyMotorChange(false);
     break;
@@ -649,6 +752,7 @@ void transitionTo(VehicleState nextState,
   case VehicleState::PEDESTRIAN_RETREAT:
     retreatStartedMs = nowMs;
     debugInfo.retreatLevel = currentRetreatLevel;
+    gyroStartHeadingHold();
     driveBackward(currentRetreatLevel);
     pirNotifyMotorChange(true);
     printRetreatEntry();
@@ -658,6 +762,7 @@ void transitionTo(VehicleState nextState,
   case VehicleState::SENSOR_FAULT_STOP:
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
+    gyroStopHeadingHold();
     stopAllMotors();
     pirNotifyMotorChange(false);
     break;
@@ -749,6 +854,26 @@ void printDebugIfDue(uint32_t nowMs)
   Serial.println(lastTransitionReason ? lastTransitionReason : F("none"));
 #endif
 }
+
+void serviceGyroForVehicleState()
+{
+  const bool calibrationStationary =
+      vehicleState == VehicleState::STARTUP_WAIT;
+  const bool correctionState =
+      vehicleState == VehicleState::CRUISE_FORWARD ||
+      vehicleState == VehicleState::PEDESTRIAN_RETREAT;
+
+  gyroSetCalibrationStationary(calibrationStationary);
+
+  // The gyro is serviced during startup only to complete its static
+  // calibration. Heading correction is serviced exclusively while the car
+  // is driving forward or backward; stop, parked, and fault states do not
+  // start or continue gyro correction.
+  if (calibrationStationary || correctionState)
+    gyroUpdate();
+  else
+    gyroStopHeadingHold();
+}
 } // namespace
 
 void motorBegin()
@@ -763,6 +888,9 @@ void motorBegin()
   waveBegin();
 
   stopAllMotors();
+  gyroBegin();
+  gyroSetCalibrationStationary(true);
+  gyroStopHeadingHold();
   pirNotifyMotorChange(false);
 
   vehicleState = VehicleState::STARTUP_WAIT;
@@ -820,6 +948,7 @@ void motorUpdate()
     motorBegin();
 
   const uint32_t nowMs = millis();
+  serviceGyroForVehicleState();
   pirUpdate();
 
   debugInfo.pirReady = pirReady();
@@ -847,6 +976,12 @@ void motorUpdate()
                      : F("ultrasonic far x3; force cruise"),
                  nowMs);
   }
+
+  // The distance measurement can occupy the main loop for tens of
+  // milliseconds. Service once more before applying this iteration's motor
+  // command so the 10 ms gyro scheduler is not unnecessarily delayed by the
+  // sensor-processing path.
+  serviceGyroForVehicleState();
 
   switch (vehicleState)
   {

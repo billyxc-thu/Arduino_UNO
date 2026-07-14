@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <avr/pgmspace.h>
 
+#include "gyro.h"
 #include "programs.h"
 
 namespace
@@ -14,6 +15,7 @@ constexpr uint8_t SH1106_COLUMN_OFFSET = 2;
 constexpr uint8_t TEXT_COLUMNS = 21;
 constexpr uint8_t FONT_WIDTH = 5;
 constexpr uint8_t GLYPH_ADVANCE = 6;
+constexpr uint8_t SCREEN_HEIGHT_PIXELS = SCREEN_PAGES * 8;
 constexpr uint8_t DATA_BLOCK_BYTES = 16;
 constexpr uint32_t DISPLAY_INTERVAL_MS = 200;
 constexpr uint32_t OLED_I2C_CLOCK_HZ = 50000UL;
@@ -21,6 +23,7 @@ constexpr uint32_t OLED_I2C_TIMEOUT_US = 25000UL;
 constexpr uint16_t OLED_POWER_ON_DELAY_MS = 300;
 constexpr uint8_t OLED_ADDRESS_ATTEMPTS = 20;
 constexpr uint16_t OLED_ADDRESS_RETRY_MS = 100;
+constexpr float GYR_DISPLAY_DEADBAND_DEG = 0.75F;
 
 // 5x7 ASCII font, columns left-to-right, bits top-to-bottom.
 const uint8_t FONT_5X7[] PROGMEM = {
@@ -113,6 +116,8 @@ bool displayReady = false;
 uint8_t displayAddress = OLED_PRIMARY_ADDRESS;
 uint32_t lastDisplayMs = 0;
 uint8_t rowTextCount = 0;
+uint8_t textRowY = 0;
+uint8_t textRowPixels[SCREEN_COLUMNS] = {};
 uint8_t dataBytesInBlock = 0;
 bool dataBlockOpen = false;
 bool dataInverted = false;
@@ -259,31 +264,32 @@ uint8_t fontIndexFor(char value)
   return static_cast<uint8_t>(value - ' ');
 }
 
-bool writeChar(char value)
+bool beginTextRow(uint8_t y, bool inverted = false)
 {
-  const uint16_t glyphOffset =
-      static_cast<uint16_t>(fontIndexFor(value)) * FONT_WIDTH;
-  for (uint8_t i = 0; i < FONT_WIDTH; ++i)
-  {
-    if (!writeDataByte(pgm_read_byte(FONT_5X7 + glyphOffset + i)))
-      return false;
-  }
-  return writeDataByte(0x00);
-}
+  if (y > SCREEN_HEIGHT_PIXELS - 8)
+    return false;
 
-bool beginTextRow(uint8_t page, bool inverted = false)
-{
   rowTextCount = 0;
+  textRowY = y;
   dataInverted = inverted;
-  return setPageColumn(page, 0);
+  for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
+    textRowPixels[column] = 0;
+  return true;
 }
 
 bool writeTextChar(char value)
 {
   if (rowTextCount >= TEXT_COLUMNS)
     return true;
-  if (!writeChar(value))
-    return false;
+
+  const uint16_t glyphOffset =
+      static_cast<uint16_t>(fontIndexFor(value)) * FONT_WIDTH;
+  const uint8_t columnOffset =
+      static_cast<uint8_t>(rowTextCount * GLYPH_ADVANCE);
+  for (uint8_t i = 0; i < FONT_WIDTH; ++i)
+    textRowPixels[columnOffset + i] =
+        pgm_read_byte(FONT_5X7 + glyphOffset + i);
+  textRowPixels[columnOffset + FONT_WIDTH] = 0;
   ++rowTextCount;
   return true;
 }
@@ -328,14 +334,35 @@ bool finishTextRow()
 {
   if (!padTextTo(TEXT_COLUMNS))
     return false;
-  for (uint8_t i = 0; i < SCREEN_COLUMNS - TEXT_COLUMNS * GLYPH_ADVANCE; ++i)
+
+  const uint8_t firstPage = static_cast<uint8_t>(textRowY / 8U);
+  const uint8_t bitShift = static_cast<uint8_t>(textRowY & 0x07U);
+  const uint8_t pageCount = bitShift == 0 ? 1 : 2;
+
+  for (uint8_t pageOffset = 0; pageOffset < pageCount; ++pageOffset)
   {
-    if (!writeDataByte(0x00))
+    if (!setPageColumn(static_cast<uint8_t>(firstPage + pageOffset), 0))
+      return false;
+
+    for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
+    {
+      uint8_t value = 0;
+      if (pageOffset == 0)
+        value = static_cast<uint8_t>(textRowPixels[column] << bitShift);
+      else
+        value = static_cast<uint8_t>(
+            textRowPixels[column] >> (8U - bitShift));
+
+      if (!writeDataByte(value))
+        return false;
+    }
+
+    if (!flushDataBlock())
       return false;
   }
-  const bool ok = flushDataBlock();
+
   dataInverted = false;
-  return ok;
+  return true;
 }
 
 bool writeUnsigned(uint16_t value)
@@ -403,7 +430,7 @@ bool drawHeader(VehicleState vehicleState, bool inverted)
 
 bool drawDistance(float distanceCm)
 {
-  return beginTextRow(2) &&
+  return beginTextRow(14) &&
          writeFlashText(F("DIST: ")) &&
          writeDistance(distanceCm) &&
          writeFlashText(F(" CM")) &&
@@ -412,15 +439,36 @@ bool drawDistance(float distanceCm)
 
 bool drawPir(uint16_t pirRaw)
 {
-  return beginTextRow(4) &&
+  return beginTextRow(28) &&
          writeFlashText(F("PIR: ")) &&
          writeUnsigned(pirRaw) &&
          finishTextRow();
 }
 
+const __FlashStringHelper *gyroDirectionText()
+{
+  if (!gyroHeadingHoldActive() || !gyroReady() || !gyroDataValid())
+    return F("STRAIGHT");
+
+  const float headingErrorDeg = gyroGetHeadingErrorDeg();
+  if (headingErrorDeg <= -GYR_DISPLAY_DEADBAND_DEG)
+    return F("LEFT");
+  if (headingErrorDeg >= GYR_DISPLAY_DEADBAND_DEG)
+    return F("RIGHT");
+  return F("STRAIGHT");
+}
+
+bool drawGyroDirection()
+{
+  return beginTextRow(42) &&
+         writeFlashText(F("GYR: ")) &&
+         writeFlashText(gyroDirectionText()) &&
+         finishTextRow();
+}
+
 bool drawMotionAlarm(bool motionDetected, bool alarmOn)
 {
-  return beginTextRow(6) &&
+  return beginTextRow(56) &&
          writeFlashText(F("MOT:")) &&
          writeFlashText(motionDetected ? F("YES") : F("NO")) &&
          padTextTo(10) &&
@@ -438,6 +486,7 @@ bool drawScreen(VehicleState vehicleState,
   return drawHeader(vehicleState, alarmOn) &&
          drawDistance(distanceCm) &&
          drawPir(pirRaw) &&
+         drawGyroDirection() &&
          drawMotionAlarm(motionDetected, alarmOn);
 }
 } // namespace
