@@ -78,6 +78,13 @@ constexpr bool ENABLE_SENSOR_FAULT_STOP = false;
 constexpr uint8_t SENSOR_FAULT_TIMEOUT_COUNT = 25;
 constexpr uint8_t FORCE_CRUISE_TIMEOUT_COUNT = 3;
 constexpr uint8_t FORCE_CRUISE_FAR_COUNT = 3;
+constexpr uint8_t PEDESTRIAN_STOP_CONFIRM_COUNT = 3;
+constexpr uint8_t PEDESTRIAN_RETREAT_CONFIRM_COUNT = 3;
+constexpr uint32_t FORWARD_TRIM_ADJUST_INTERVAL_MS = 3000;
+constexpr int16_t FORWARD_TRIM_ADJUST_STEP_PWM = 3;
+constexpr uint16_t CRUISE_ENTRY_BIAS_MS = 300;
+constexpr int16_t CRUISE_ENTRY_BIAS_STEP_PWM = 7;
+constexpr float CRUISE_ENTRY_BIAS_DEADBAND_DEG = 0.75F;
 
 static_assert(LF_WHEEL.pwm != 9 && LF_WHEEL.pwm != 10,
               "Timer1 PWM pins D9/D10 are reserved by ultrasonic timing");
@@ -121,6 +128,15 @@ float pendingTransientLowDistanceCm = 0.0F;
 float pendingTransientLowReferenceCm = 0.0F;
 uint8_t parkingReleaseCount = 0;
 uint8_t farCruiseCount = 0;
+uint8_t pedestrianStopConfirmCount = 0;
+uint8_t pedestrianRetreatConfirmCount = 0;
+int16_t forwardTrimCorrectionPwm = 0;
+int8_t forwardTrimObservedSign = 0;
+uint32_t forwardTrimObservedSinceMs = 0;
+uint32_t cruiseEntryBiasUntilMs = 0;
+int16_t cruiseEntryBiasPwm = 0;
+float lastCruiseTargetYawDeg = 0.0F;
+bool lastCruiseTargetYawValid = false;
 bool pedestrianTrendReferenceValid = false;
 float pedestrianTrendReferenceCm = 0.0F;
 
@@ -204,18 +220,74 @@ int16_t clampSignedCorrection(int16_t correction,
   return correction;
 }
 
+float normalizeAngleDeg(float angleDeg)
+{
+  while (angleDeg > 180.0F)
+    angleDeg -= 360.0F;
+  while (angleDeg < -180.0F)
+    angleDeg += 360.0F;
+  return angleDeg;
+}
+
+void rememberCruiseTargetYaw()
+{
+  if (!gyroReady())
+    return;
+
+  lastCruiseTargetYawDeg = gyroGetTargetYawDeg();
+  lastCruiseTargetYawValid = true;
+}
+
+int16_t chooseCruiseEntryBiasPwm(VehicleState previousState)
+{
+  if (previousState == VehicleState::STARTUP_WAIT ||
+      !lastCruiseTargetYawValid ||
+      !gyroReady() ||
+      !gyroDataValid())
+    return 0;
+
+  const float errorDeg =
+      normalizeAngleDeg(lastCruiseTargetYawDeg - gyroGetYawDeg());
+  if (errorDeg <= -CRUISE_ENTRY_BIAS_DEADBAND_DEG)
+    return -CRUISE_ENTRY_BIAS_STEP_PWM;
+  if (errorDeg >= CRUISE_ENTRY_BIAS_DEADBAND_DEG)
+    return CRUISE_ENTRY_BIAS_STEP_PWM;
+  return 0;
+}
+
+void resetForwardTrimObserver()
+{
+  forwardTrimObservedSign = 0;
+  forwardTrimObservedSinceMs = 0;
+}
+
 bool gyroCorrectionAvailable()
 {
   return gyroHeadingHoldActive() && gyroReady() && gyroDataValid();
 }
 
+int16_t cruiseEntryBiasCorrection()
+{
+  if (static_cast<int32_t>(cruiseEntryBiasUntilMs - millis()) <= 0)
+  {
+    cruiseEntryBiasPwm = 0;
+    return 0;
+  }
+  return cruiseEntryBiasPwm;
+}
+
 int16_t limitedForwardGyroCorrection()
 {
-  if (!gyroCorrectionAvailable())
-    return 0;
-
+  const bool correctionAvailable = gyroCorrectionAvailable();
+  const int16_t immediateCorrection = correctionAvailable
+                                          ? static_cast<int16_t>(
+                                                GYRO_FORWARD_CORRECTION_SIGN *
+                                                gyroGetCorrectionPwm())
+                                          : 0;
+  const int16_t trimCorrection =
+      correctionAvailable ? forwardTrimCorrectionPwm : 0;
   const int16_t correction = static_cast<int16_t>(
-      GYRO_FORWARD_CORRECTION_SIGN * gyroGetCorrectionPwm());
+      immediateCorrection + trimCorrection + cruiseEntryBiasCorrection());
   const uint8_t positiveLimit = min4Uint8(
       LF_FORWARD_SPEED,
       LR_FORWARD_SPEED,
@@ -227,6 +299,42 @@ int16_t limitedForwardGyroCorrection()
       RF_FORWARD_SPEED,
       RR_FORWARD_SPEED);
   return clampSignedCorrection(correction, positiveLimit, negativeLimit);
+}
+
+void serviceForwardTrimCorrection(uint32_t nowMs)
+{
+  if (vehicleState != VehicleState::CRUISE_FORWARD ||
+      !gyroCorrectionAvailable())
+  {
+    resetForwardTrimObserver();
+    return;
+  }
+
+  const int16_t immediateCorrection = static_cast<int16_t>(
+      GYRO_FORWARD_CORRECTION_SIGN * gyroGetCorrectionPwm());
+  const int8_t correctionSign =
+      immediateCorrection > 0 ? 1 : (immediateCorrection < 0 ? -1 : 0);
+  if (correctionSign == 0)
+  {
+    resetForwardTrimObserver();
+    return;
+  }
+
+  if (correctionSign != forwardTrimObservedSign)
+  {
+    forwardTrimObservedSign = correctionSign;
+    forwardTrimObservedSinceMs = nowMs;
+    return;
+  }
+
+  if (static_cast<uint32_t>(nowMs - forwardTrimObservedSinceMs) <
+      FORWARD_TRIM_ADJUST_INTERVAL_MS)
+    return;
+
+  forwardTrimCorrectionPwm = static_cast<int16_t>(
+      forwardTrimCorrectionPwm +
+      correctionSign * FORWARD_TRIM_ADJUST_STEP_PWM);
+  forwardTrimObservedSinceMs = nowMs;
 }
 
 int16_t limitedReverseGyroCorrection(uint8_t lfBase,
@@ -556,6 +664,40 @@ bool pedestrianFarDistance()
          debugInfo.filteredDistanceCm > PEDESTRIAN_DANGER_CM;
 }
 
+bool stopDistanceConfirmed(bool active, bool validDistance)
+{
+  if (active &&
+      validDistance &&
+      debugInfo.filteredDistanceCm < PEDESTRIAN_DANGER_CM)
+  {
+    if (pedestrianStopConfirmCount < PEDESTRIAN_STOP_CONFIRM_COUNT)
+      ++pedestrianStopConfirmCount;
+  }
+  else
+  {
+    pedestrianStopConfirmCount = 0;
+  }
+
+  return pedestrianStopConfirmCount >= PEDESTRIAN_STOP_CONFIRM_COUNT;
+}
+
+bool retreatDistanceConfirmed(bool active, bool validDistance)
+{
+  if (active &&
+      validDistance &&
+      debugInfo.filteredDistanceCm < PEDESTRIAN_RETREAT_CM)
+  {
+    if (pedestrianRetreatConfirmCount < PEDESTRIAN_RETREAT_CONFIRM_COUNT)
+      ++pedestrianRetreatConfirmCount;
+  }
+  else
+  {
+    pedestrianRetreatConfirmCount = 0;
+  }
+
+  return pedestrianRetreatConfirmCount >= PEDESTRIAN_RETREAT_CONFIRM_COUNT;
+}
+
 bool enterRetreatForCurrentDistance(uint32_t nowMs,
                                     const __FlashStringHelper *reason)
 {
@@ -647,6 +789,8 @@ bool updateDistanceIfDue(uint32_t nowMs)
     debugInfo.parkingConfirmCount = 0;
     parkingReleaseCount = 0;
     farCruiseCount = 0;
+    pedestrianStopConfirmCount = 0;
+    pedestrianRetreatConfirmCount = 0;
     if (debugInfo.waveTimeoutCount < 255) ++debugInfo.waveTimeoutCount;
   }
 
@@ -714,15 +858,24 @@ void transitionTo(VehicleState nextState,
   if (vehicleState == nextState)
     return;
 
+  const VehicleState previousState = vehicleState;
+  if (previousState == VehicleState::CRUISE_FORWARD)
+    rememberCruiseTargetYaw();
+
   vehicleState = nextState;
   debugInfo.state = nextState;
   stateEnteredMs = nowMs;
   lastTransitionReason = reason;
   parkingReleaseCount = 0;
+  pedestrianStopConfirmCount = 0;
+  pedestrianRetreatConfirmCount = 0;
+  resetForwardTrimObserver();
 
   switch (nextState)
   {
   case VehicleState::STARTUP_WAIT:
+    cruiseEntryBiasUntilMs = 0;
+    cruiseEntryBiasPwm = 0;
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     resetPedestrianMotionTrend();
@@ -735,12 +888,20 @@ void transitionTo(VehicleState nextState,
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     resetPedestrianMotionTrend();
+    cruiseEntryBiasPwm = chooseCruiseEntryBiasPwm(previousState);
+    cruiseEntryBiasUntilMs =
+        cruiseEntryBiasPwm == 0
+            ? 0
+            : static_cast<uint32_t>(nowMs + CRUISE_ENTRY_BIAS_MS);
     gyroStartHeadingHold();
+    rememberCruiseTargetYaw();
     driveForward();
     pirNotifyMotorChange(false);
     break;
 
   case VehicleState::PEDESTRIAN_STOP:
+    cruiseEntryBiasUntilMs = 0;
+    cruiseEntryBiasPwm = 0;
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     resetPedestrianMotionTrend();
@@ -750,6 +911,8 @@ void transitionTo(VehicleState nextState,
     break;
 
   case VehicleState::PEDESTRIAN_RETREAT:
+    cruiseEntryBiasUntilMs = 0;
+    cruiseEntryBiasPwm = 0;
     retreatStartedMs = nowMs;
     debugInfo.retreatLevel = currentRetreatLevel;
     gyroStartHeadingHold();
@@ -760,6 +923,8 @@ void transitionTo(VehicleState nextState,
 
   case VehicleState::PARKED:
   case VehicleState::SENSOR_FAULT_STOP:
+    cruiseEntryBiasUntilMs = 0;
+    cruiseEntryBiasPwm = 0;
     currentRetreatLevel = RetreatLevel::NONE;
     debugInfo.retreatLevel = currentRetreatLevel;
     gyroStopHeadingHold();
@@ -994,6 +1159,7 @@ void motorUpdate()
     break;
 
   case VehicleState::CRUISE_FORWARD:
+    serviceForwardTrimCorrection(nowMs);
     driveForward();
     if (sensorFaultActive())
     {
@@ -1003,22 +1169,25 @@ void motorUpdate()
     }
     else if (forceCruise)
     {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
       break;
     }
     else if (pirActiveForControl(nowMs))
     {
-      if (validDistanceUpdated(distanceUpdated))
+      pedestrianRetreatConfirmCount = 0;
+      if (validDistanceUpdated(distanceUpdated) &&
+          stopDistanceConfirmed(true, true))
       {
-        if (debugInfo.filteredDistanceCm < PEDESTRIAN_DANGER_CM)
-        {
-          transitionTo(VehicleState::PEDESTRIAN_STOP,
-                       F("PIR active inside stop range"),
-                       nowMs);
-        }
+        transitionTo(VehicleState::PEDESTRIAN_STOP,
+                     F("PIR active inside stop range x3"),
+                     nowMs);
       }
     }
     else if (parkingConfirmed(nowMs))
     {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
       transitionTo(VehicleState::PARKED,
                    F("parking band confirmed"),
                    nowMs);
@@ -1026,9 +1195,16 @@ void motorUpdate()
     else if (debugInfo.distanceValid &&
              distanceTooCloseToWall(debugInfo.filteredDistanceCm))
     {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
       transitionTo(VehicleState::PARKED,
                    F("wall too close; stop without reverse"),
                    nowMs);
+    }
+    else
+    {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
     }
     break;
 
@@ -1046,6 +1222,8 @@ void motorUpdate()
 
     if (pirIdle())
     {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
       if (parkingConfirmed(nowMs))
       {
         transitionTo(VehicleState::PARKED,
@@ -1082,10 +1260,11 @@ void motorUpdate()
 
     if (validDistanceUpdated(distanceUpdated))
     {
-      if (debugInfo.filteredDistanceCm < PEDESTRIAN_RETREAT_CM)
+      pedestrianStopConfirmCount = 0;
+      if (retreatDistanceConfirmed(true, true))
       {
         enterRetreatForCurrentDistance(
-            nowMs, F("PIR active inside retreat distance"));
+            nowMs, F("PIR active inside retreat distance x3"));
       }
     }
     break;
@@ -1135,15 +1314,19 @@ void motorUpdate()
       }
       else if (validDistanceUpdated(distanceUpdated))
       {
-        if (debugInfo.filteredDistanceCm < PEDESTRIAN_RETREAT_CM)
+        if (retreatDistanceConfirmed(true, true))
         {
           enterRetreatForCurrentDistance(
-              nowMs, F("PIR active inside retreat distance"));
+              nowMs, F("PIR active inside retreat distance x3"));
         }
-        else if (debugInfo.filteredDistanceCm < PEDESTRIAN_DANGER_CM)
+        else if (debugInfo.filteredDistanceCm < PEDESTRIAN_RETREAT_CM)
+        {
+          pedestrianStopConfirmCount = 0;
+        }
+        else if (stopDistanceConfirmed(true, true))
         {
           transitionTo(VehicleState::PEDESTRIAN_STOP,
-                       F("PIR active inside stop range"),
+                       F("PIR active inside stop range x3"),
                        nowMs);
         }
         else if (pedestrianFarDistance())
@@ -1156,11 +1339,16 @@ void motorUpdate()
         }
       }
     }
-    else if (parkingReleaseConfirmed())
+    else
     {
-      transitionTo(VehicleState::CRUISE_FORWARD,
-                   F("parking release distance confirmed"),
-                   nowMs);
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
+      if (parkingReleaseConfirmed())
+      {
+        transitionTo(VehicleState::CRUISE_FORWARD,
+                     F("parking release distance confirmed"),
+                     nowMs);
+      }
     }
     break;
 

@@ -2,7 +2,6 @@
 #include <Wire.h>
 #include <avr/pgmspace.h>
 
-#include "gyro.h"
 #include "programs.h"
 
 namespace
@@ -12,18 +11,25 @@ constexpr uint8_t OLED_FALLBACK_ADDRESS = 0x3D;
 constexpr uint8_t SCREEN_PAGES = 8;
 constexpr uint8_t SCREEN_COLUMNS = 128;
 constexpr uint8_t SH1106_COLUMN_OFFSET = 2;
-constexpr uint8_t TEXT_COLUMNS = 21;
 constexpr uint8_t FONT_WIDTH = 5;
 constexpr uint8_t GLYPH_ADVANCE = 6;
+constexpr uint8_t BIG_GLYPH_ADVANCE = GLYPH_ADVANCE * 2;
 constexpr uint8_t SCREEN_HEIGHT_PIXELS = SCREEN_PAGES * 8;
 constexpr uint8_t DATA_BLOCK_BYTES = 16;
-constexpr uint32_t DISPLAY_INTERVAL_MS = 200;
+constexpr uint32_t DISTANCE_DISPLAY_INTERVAL_MS = 300;
 constexpr uint32_t OLED_I2C_CLOCK_HZ = 50000UL;
 constexpr uint32_t OLED_I2C_TIMEOUT_US = 25000UL;
 constexpr uint16_t OLED_POWER_ON_DELAY_MS = 300;
 constexpr uint8_t OLED_ADDRESS_ATTEMPTS = 20;
 constexpr uint16_t OLED_ADDRESS_RETRY_MS = 100;
-constexpr float GYR_DISPLAY_DEADBAND_DEG = 0.75F;
+constexpr uint8_t STATUS_PAGE = 0;
+constexpr uint8_t STATUS_AREA_COLUMNS = 48;
+constexpr uint8_t STATUS_AREA_START =
+    SCREEN_COLUMNS - STATUS_AREA_COLUMNS;
+constexpr uint8_t DISTANCE_PAGE = 3;
+constexpr uint8_t DISTANCE_AREA_COLUMNS = 112;
+constexpr uint8_t DISTANCE_AREA_START =
+    (SCREEN_COLUMNS - DISTANCE_AREA_COLUMNS) / 2;
 
 // 5x7 ASCII font, columns left-to-right, bits top-to-bottom.
 const uint8_t FONT_5X7[] PROGMEM = {
@@ -114,14 +120,16 @@ const uint8_t SH1106_INIT[] PROGMEM = {
 
 bool displayReady = false;
 uint8_t displayAddress = OLED_PRIMARY_ADDRESS;
-uint32_t lastDisplayMs = 0;
-uint8_t rowTextCount = 0;
-uint8_t textRowY = 0;
 uint8_t textRowPixels[SCREEN_COLUMNS] = {};
+uint8_t textRowPixelsLower[SCREEN_COLUMNS] = {};
 uint8_t dataBytesInBlock = 0;
 bool dataBlockOpen = false;
 bool dataInverted = false;
 bool headerInverted = false;
+bool statusAreaDrawn = false;
+bool distanceAreaDrawn = false;
+VehicleState displayedVehicleState = VehicleState::STARTUP_WAIT;
+uint32_t lastDistanceDisplayMs = 0;
 
 bool endTransmissionOk()
 {
@@ -269,43 +277,182 @@ bool beginTextRow(uint8_t y, bool inverted = false)
   if (y > SCREEN_HEIGHT_PIXELS - 8)
     return false;
 
-  rowTextCount = 0;
-  textRowY = y;
   dataInverted = inverted;
   for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
     textRowPixels[column] = 0;
   return true;
 }
 
-bool writeTextChar(char value)
+bool beginBigTextRow(uint8_t page)
 {
-  if (rowTextCount >= TEXT_COLUMNS)
-    return true;
+  if (page >= SCREEN_PAGES - 1)
+    return false;
 
-  const uint16_t glyphOffset =
-      static_cast<uint16_t>(fontIndexFor(value)) * FONT_WIDTH;
-  const uint8_t columnOffset =
-      static_cast<uint8_t>(rowTextCount * GLYPH_ADVANCE);
-  for (uint8_t i = 0; i < FONT_WIDTH; ++i)
-    textRowPixels[columnOffset + i] =
-        pgm_read_byte(FONT_5X7 + glyphOffset + i);
-  textRowPixels[columnOffset + FONT_WIDTH] = 0;
-  ++rowTextCount;
+  dataInverted = false;
+  for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
+  {
+    textRowPixels[column] = 0;
+    textRowPixelsLower[column] = 0;
+  }
   return true;
 }
 
-bool writeFlashText(const __FlashStringHelper *text)
+bool writeTextCharAt(char value, uint8_t columnOffset)
+{
+  if (columnOffset >= SCREEN_COLUMNS)
+    return false;
+  if (columnOffset + FONT_WIDTH > SCREEN_COLUMNS)
+    return false;
+
+  const uint16_t glyphOffset =
+      static_cast<uint16_t>(fontIndexFor(value)) * FONT_WIDTH;
+  for (uint8_t i = 0; i < FONT_WIDTH; ++i)
+    textRowPixels[columnOffset + i] =
+        pgm_read_byte(FONT_5X7 + glyphOffset + i);
+  if (columnOffset + FONT_WIDTH < SCREEN_COLUMNS)
+    textRowPixels[columnOffset + FONT_WIDTH] = 0;
+  return true;
+}
+
+bool writeBigTextCharAt(char value, uint8_t columnOffset)
+{
+  if (columnOffset >= SCREEN_COLUMNS)
+    return false;
+  if (columnOffset + BIG_GLYPH_ADVANCE > SCREEN_COLUMNS)
+    return false;
+
+  const uint16_t glyphOffset =
+      static_cast<uint16_t>(fontIndexFor(value)) * FONT_WIDTH;
+  for (uint8_t glyphColumn = 0; glyphColumn < FONT_WIDTH; ++glyphColumn)
+  {
+    const uint8_t glyphBits =
+        pgm_read_byte(FONT_5X7 + glyphOffset + glyphColumn);
+    uint8_t upper = 0;
+    uint8_t lower = 0;
+
+    for (uint8_t sourceRow = 0; sourceRow < 7; ++sourceRow)
+    {
+      if ((glyphBits & (1U << sourceRow)) == 0)
+        continue;
+
+      const uint8_t targetRow = static_cast<uint8_t>(sourceRow * 2U);
+      if (targetRow < 8)
+      {
+        upper |= static_cast<uint8_t>(1U << targetRow);
+        upper |= static_cast<uint8_t>(1U << (targetRow + 1U));
+      }
+      else
+      {
+        const uint8_t lowerRow = static_cast<uint8_t>(targetRow - 8U);
+        lower |= static_cast<uint8_t>(1U << lowerRow);
+        lower |= static_cast<uint8_t>(1U << (lowerRow + 1U));
+      }
+    }
+
+    const uint8_t scaledColumn =
+        static_cast<uint8_t>(columnOffset + glyphColumn * 2U);
+    textRowPixels[scaledColumn] = upper;
+    textRowPixels[scaledColumn + 1U] = upper;
+    textRowPixelsLower[scaledColumn] = lower;
+    textRowPixelsLower[scaledColumn + 1U] = lower;
+  }
+  return true;
+}
+
+uint8_t writeFlashTextAt(const __FlashStringHelper *text, uint8_t column)
 {
   const char *cursor = reinterpret_cast<const char *>(text);
   char value = static_cast<char>(pgm_read_byte(cursor));
-  while (value != '\0' && rowTextCount < TEXT_COLUMNS)
+  while (value != '\0' && column < SCREEN_COLUMNS)
   {
-    if (!writeTextChar(value))
-      return false;
+    if (!writeTextCharAt(value, column))
+      return column;
+    column = static_cast<uint8_t>(column + GLYPH_ADVANCE);
     ++cursor;
     value = static_cast<char>(pgm_read_byte(cursor));
   }
-  return true;
+  return column;
+}
+
+uint8_t writeBigFlashTextAt(const __FlashStringHelper *text, uint8_t column)
+{
+  const char *cursor = reinterpret_cast<const char *>(text);
+  char value = static_cast<char>(pgm_read_byte(cursor));
+  while (value != '\0' && column < SCREEN_COLUMNS)
+  {
+    if (!writeBigTextCharAt(value, column))
+      return column;
+    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
+    ++cursor;
+    value = static_cast<char>(pgm_read_byte(cursor));
+  }
+  return column;
+}
+
+uint8_t decimalDigitCount(uint16_t value)
+{
+  if (value >= 100)
+    return 3;
+  if (value >= 10)
+    return 2;
+  return 1;
+}
+
+uint8_t writeBigUnsignedAt(uint16_t value, uint8_t column)
+{
+  char digits[5];
+  uint8_t count = 0;
+  do
+  {
+    digits[count++] = static_cast<char>('0' + (value % 10U));
+    value /= 10U;
+  } while (value > 0 && count < sizeof(digits));
+
+  while (count > 0)
+  {
+    if (!writeBigTextCharAt(digits[--count], column))
+      return column;
+    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
+  }
+  return column;
+}
+
+bool writePixelWindow(uint8_t page,
+                      uint8_t startColumn,
+                      uint8_t columnCount,
+                      bool inverted)
+{
+  if (!setPageColumn(page, startColumn))
+    return false;
+
+  dataInverted = inverted;
+  const uint8_t endColumn =
+      static_cast<uint8_t>(startColumn + columnCount);
+  for (uint8_t column = startColumn; column < endColumn; ++column)
+  {
+    if (!writeDataByte(textRowPixels[column]))
+      return false;
+  }
+
+  const bool ok = flushDataBlock();
+  dataInverted = false;
+  return ok;
+}
+
+bool writeBigPixelWindow(uint8_t page,
+                         uint8_t startColumn,
+                         uint8_t columnCount)
+{
+  if (!writePixelWindow(page, startColumn, columnCount, false))
+    return false;
+
+  for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
+    textRowPixels[column] = textRowPixelsLower[column];
+
+  return writePixelWindow(static_cast<uint8_t>(page + 1U),
+                          startColumn,
+                          columnCount,
+                          false);
 }
 
 uint8_t flashTextLength(const __FlashStringHelper *text)
@@ -318,86 +465,6 @@ uint8_t flashTextLength(const __FlashStringHelper *text)
     ++cursor;
   }
   return length;
-}
-
-bool padTextTo(uint8_t target)
-{
-  while (rowTextCount < target && rowTextCount < TEXT_COLUMNS)
-  {
-    if (!writeTextChar(' '))
-      return false;
-  }
-  return true;
-}
-
-bool finishTextRow()
-{
-  if (!padTextTo(TEXT_COLUMNS))
-    return false;
-
-  const uint8_t firstPage = static_cast<uint8_t>(textRowY / 8U);
-  const uint8_t bitShift = static_cast<uint8_t>(textRowY & 0x07U);
-  const uint8_t pageCount = bitShift == 0 ? 1 : 2;
-
-  for (uint8_t pageOffset = 0; pageOffset < pageCount; ++pageOffset)
-  {
-    if (!setPageColumn(static_cast<uint8_t>(firstPage + pageOffset), 0))
-      return false;
-
-    for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
-    {
-      uint8_t value = 0;
-      if (pageOffset == 0)
-        value = static_cast<uint8_t>(textRowPixels[column] << bitShift);
-      else
-        value = static_cast<uint8_t>(
-            textRowPixels[column] >> (8U - bitShift));
-
-      if (!writeDataByte(value))
-        return false;
-    }
-
-    if (!flushDataBlock())
-      return false;
-  }
-
-  dataInverted = false;
-  return true;
-}
-
-bool writeUnsigned(uint16_t value)
-{
-  char digits[5];
-  uint8_t count = 0;
-  do
-  {
-    digits[count++] = static_cast<char>('0' + (value % 10U));
-    value /= 10U;
-  } while (value > 0 && count < sizeof(digits));
-
-  while (count > 0)
-  {
-    if (!writeTextChar(digits[--count]))
-      return false;
-  }
-  return true;
-}
-
-bool writeDistance(float distanceCm)
-{
-  if (distanceCm != distanceCm)
-    return writeFlashText(F("NULL"));
-
-  if (distanceCm < 0.0F)
-    distanceCm = 0.0F;
-  if (distanceCm > 999.9F)
-    distanceCm = 999.9F;
-
-  const uint16_t tenths =
-      static_cast<uint16_t>(distanceCm * 10.0F + 0.5F);
-  return writeUnsigned(static_cast<uint16_t>(tenths / 10U)) &&
-         writeTextChar('.') &&
-         writeTextChar(static_cast<char>('0' + (tenths % 10U)));
 }
 
 const __FlashStringHelper *vehicleStateText(VehicleState state)
@@ -414,80 +481,76 @@ const __FlashStringHelper *vehicleStateText(VehicleState state)
   }
 }
 
-bool drawHeader(VehicleState vehicleState, bool inverted)
+bool drawStatusArea(VehicleState vehicleState, bool inverted)
 {
   const __FlashStringHelper *stateText = vehicleStateText(vehicleState);
   const uint8_t stateLength = flashTextLength(stateText);
-  const bool ok = beginTextRow(0, inverted) &&
-         writeFlashText(F("OLED")) &&
-         padTextTo(static_cast<uint8_t>(TEXT_COLUMNS - stateLength)) &&
-         writeFlashText(stateText) &&
-         finishTextRow();
+  const uint8_t stateWidth =
+      static_cast<uint8_t>(stateLength * GLYPH_ADVANCE);
+  const uint8_t textColumn = static_cast<uint8_t>(
+      STATUS_AREA_START + STATUS_AREA_COLUMNS - stateWidth);
+
+  if (!beginTextRow(static_cast<uint8_t>(STATUS_PAGE * 8U), inverted))
+    return false;
+  writeFlashTextAt(stateText, textColumn);
+
+  const bool ok = writePixelWindow(STATUS_PAGE,
+                                   STATUS_AREA_START,
+                                   STATUS_AREA_COLUMNS,
+                                   inverted);
   if (ok)
+  {
+    statusAreaDrawn = true;
+    displayedVehicleState = vehicleState;
     headerInverted = inverted;
+  }
   return ok;
 }
 
-bool drawDistance(float distanceCm)
+bool drawCenteredDistanceArea(float distanceCm)
 {
-  return beginTextRow(14) &&
-         writeFlashText(F("DIST: ")) &&
-         writeDistance(distanceCm) &&
-         writeFlashText(F(" CM")) &&
-         finishTextRow();
-}
+  if (!beginBigTextRow(DISTANCE_PAGE))
+    return false;
 
-bool drawPir(uint16_t pirRaw)
-{
-  return beginTextRow(28) &&
-         writeFlashText(F("PIR: ")) &&
-         writeUnsigned(pirRaw) &&
-         finishTextRow();
-}
+  uint8_t textLength = 0;
+  uint8_t textColumn = DISTANCE_AREA_START;
+  if (distanceCm != distanceCm)
+  {
+    textLength = 7; // "NULL CM"
+    textColumn = static_cast<uint8_t>(
+        DISTANCE_AREA_START +
+        (DISTANCE_AREA_COLUMNS - textLength * BIG_GLYPH_ADVANCE) / 2U);
+    writeBigFlashTextAt(F("NULL CM"), textColumn);
+  }
+  else
+  {
+    if (distanceCm < 0.0F)
+      distanceCm = 0.0F;
+    if (distanceCm > 999.9F)
+      distanceCm = 999.9F;
 
-const __FlashStringHelper *gyroDirectionText()
-{
-  if (!gyroHeadingHoldActive() || !gyroReady() || !gyroDataValid())
-    return F("STRAIGHT");
+    const uint16_t tenths =
+        static_cast<uint16_t>(distanceCm * 10.0F + 0.5F);
+    const uint16_t whole = static_cast<uint16_t>(tenths / 10U);
+    textLength = static_cast<uint8_t>(decimalDigitCount(whole) + 5U);
+    textColumn = static_cast<uint8_t>(
+        DISTANCE_AREA_START +
+        (DISTANCE_AREA_COLUMNS - textLength * BIG_GLYPH_ADVANCE) / 2U);
 
-  const float headingErrorDeg = gyroGetHeadingErrorDeg();
-  if (headingErrorDeg <= -GYR_DISPLAY_DEADBAND_DEG)
-    return F("LEFT");
-  if (headingErrorDeg >= GYR_DISPLAY_DEADBAND_DEG)
-    return F("RIGHT");
-  return F("STRAIGHT");
-}
+    uint8_t column = writeBigUnsignedAt(whole, textColumn);
+    writeBigTextCharAt('.', column);
+    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
+    writeBigTextCharAt(static_cast<char>('0' + (tenths % 10U)), column);
+    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
+    writeBigFlashTextAt(F(" CM"), column);
+  }
 
-bool drawGyroDirection()
-{
-  return beginTextRow(42) &&
-         writeFlashText(F("GYR: ")) &&
-         writeFlashText(gyroDirectionText()) &&
-         finishTextRow();
-}
-
-bool drawMotionAlarm(bool motionDetected, bool alarmOn)
-{
-  return beginTextRow(56) &&
-         writeFlashText(F("MOT:")) &&
-         writeFlashText(motionDetected ? F("YES") : F("NO")) &&
-         padTextTo(10) &&
-         writeFlashText(F("ALM:")) &&
-         writeFlashText(alarmOn ? F("ON") : F("OFF")) &&
-         finishTextRow();
-}
-
-bool drawScreen(VehicleState vehicleState,
-                float distanceCm,
-                uint16_t pirRaw,
-                bool motionDetected,
-                bool alarmOn)
-{
-  return drawHeader(vehicleState, alarmOn) &&
-         drawDistance(distanceCm) &&
-         drawPir(pirRaw) &&
-         drawGyroDirection() &&
-         drawMotionAlarm(motionDetected, alarmOn);
+  const bool ok = writeBigPixelWindow(DISTANCE_PAGE,
+                                      DISTANCE_AREA_START,
+                                      DISTANCE_AREA_COLUMNS);
+  if (ok)
+    distanceAreaDrawn = true;
+  return ok;
 }
 } // namespace
 
@@ -537,8 +600,19 @@ bool oledBegin()
 
   displayReady = true;
   headerInverted = false;
-  drawScreen(VehicleState::STARTUP_WAIT, NAN, 0, false, false);
-  lastDisplayMs = millis();
+  statusAreaDrawn = false;
+  distanceAreaDrawn = false;
+  const uint32_t nowMs = millis();
+  if (!drawStatusArea(VehicleState::STARTUP_WAIT, false) ||
+      !drawCenteredDistanceArea(NAN))
+  {
+    displayReady = false;
+#if defined(ENABLE_OLED_SERIAL_OUTPUT)
+    Serial.println(F("OLED startup draw failed; display output disabled."));
+#endif
+    return false;
+  }
+  lastDistanceDisplayMs = nowMs;
 
 #if defined(ENABLE_OLED_SERIAL_OUTPUT)
   Serial.print(F("SH1106 OLED ready at 0x"));
@@ -556,35 +630,39 @@ void oledShowStatus(const WaveMeasurement &measurement,
   if (!displayReady)
     return;
 
+  (void)pirRaw;
+  (void)motionDetected;
+
+  const bool distanceValid = measurement.status == WaveStatus::VALID;
+  const float displayDistance = distanceValid ? measurement.distanceCm : NAN;
   const uint32_t nowMs = millis();
-  if (headerInverted != alarmOn)
+
+  if (!statusAreaDrawn ||
+      displayedVehicleState != vehicleState ||
+      headerInverted != alarmOn)
   {
-    if (!drawHeader(vehicleState, alarmOn))
+    if (!drawStatusArea(vehicleState, alarmOn))
     {
       displayReady = false;
 #if defined(ENABLE_OLED_SERIAL_OUTPUT)
-      Serial.println(F("OLED header blink update failed; display output disabled."));
+      Serial.println(F("OLED status update failed; display output disabled."));
 #endif
       return;
     }
   }
 
-  if (static_cast<uint32_t>(nowMs - lastDisplayMs) < DISPLAY_INTERVAL_MS)
-    return;
-  lastDisplayMs = nowMs;
-
-  const uint16_t safePirRaw =
-      static_cast<uint16_t>(constrain(pirRaw, 0, 1023));
-  const bool distanceValid = measurement.status == WaveStatus::VALID;
-  if (!drawScreen(vehicleState,
-                  distanceValid ? measurement.distanceCm : NAN,
-                  safePirRaw,
-                  motionDetected,
-                  alarmOn))
+  if (!distanceAreaDrawn ||
+      static_cast<uint32_t>(nowMs - lastDistanceDisplayMs) >=
+          DISTANCE_DISPLAY_INTERVAL_MS)
   {
-    displayReady = false;
+    if (!drawCenteredDistanceArea(displayDistance))
+    {
+      displayReady = false;
 #if defined(ENABLE_OLED_SERIAL_OUTPUT)
-    Serial.println(F("OLED update failed; display output disabled."));
+      Serial.println(F("OLED distance update failed; display output disabled."));
 #endif
+      return;
+    }
+    lastDistanceDisplayMs = nowMs;
   }
 }

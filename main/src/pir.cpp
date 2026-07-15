@@ -15,7 +15,7 @@ namespace
 constexpr uint8_t PIR_PIN = A2;
 constexpr uint16_t SAMPLE_INTERVAL_MS = 50;
 constexpr uint8_t MEDIAN_WINDOW_SIZE = 3;
-constexpr bool PIR_STATUS_SERIAL_OUTPUT = false;
+constexpr bool PIR_STATUS_SERIAL_OUTPUT = true;
 // Q8 系数 90/256 = 0.3516，对应离线分析 FILTER_COEFFICIENT=0.35。
 constexpr uint8_t FILTER_COEFFICIENT_Q8 = 90;
 // 无事件且稳定时，基线每次只修正误差的 1/256。
@@ -1298,6 +1298,26 @@ bool pirReady()
 const PirReading &pirGetReading()
 {
   return reading;
+}
+
+PirCalibrationInfo pirGetCalibrationInfo()
+{
+  const bool active = runState == DetectorRunState::CALIBRATING;
+  const uint16_t sampleCount = calibrationRaw.count;
+  const uint16_t minimum = sampleCount > 0
+                               ? static_cast<uint16_t>(calibrationRaw.minimum)
+                               : 0;
+  const uint16_t maximum = sampleCount > 0
+                               ? static_cast<uint16_t>(calibrationRaw.maximum)
+                               : 0;
+  const uint16_t span = sampleCount > 0
+                            ? static_cast<uint16_t>(maximum - minimum)
+                            : 0;
+  const uint32_t elapsedMs = active
+                                 ? static_cast<uint32_t>(millis() -
+                                                         calibrationStartMs)
+                                 : 0;
+  return {active, sampleCount, minimum, maximum, span, elapsedMs};
 }
 
 uint16_t pirGetStartThreshold()

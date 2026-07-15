@@ -1,10 +1,11 @@
 #include <Arduino.h>
 
+#include "gyro.h"
 #include "programs.h"
 
 namespace
 {
-constexpr uint16_t PIR_REPORT_INTERVAL_MS = 50;
+constexpr uint16_t PIR_REPORT_INTERVAL_MS = 500;
 
 uint32_t lastPirReportMs = 0;
 
@@ -17,6 +18,7 @@ WaveMeasurement displayMeasurementFromMotor(const MotorDebugInfo &motor)
 }
 
 void printPirReading(const PirReading &pir,
+                     const PirCalibrationInfo &calibration,
                      const MotorDebugInfo &motor,
                      uint32_t nowMs)
 {
@@ -52,7 +54,37 @@ void printPirReading(const PirReading &pir,
   Serial.print(',');
   Serial.print(motor.rfCommandPwm);
   Serial.print(',');
-  Serial.println(motor.rrCommandPwm);
+  Serial.print(motor.rrCommandPwm);
+  Serial.print(',');
+  Serial.print(calibration.active ? 1 : 0);
+  Serial.print(',');
+  Serial.print(calibration.sampleCount);
+  Serial.print(',');
+  Serial.print(calibration.minimum);
+  Serial.print(',');
+  Serial.print(calibration.maximum);
+  Serial.print(',');
+  Serial.print(calibration.span);
+  Serial.print(',');
+  Serial.print(calibration.elapsedMs);
+  Serial.print(',');
+  Serial.print(gyroReady() ? 1 : 0);
+  Serial.print(',');
+  Serial.print(gyroDataValid() ? 1 : 0);
+  Serial.print(',');
+  Serial.print(gyroHeadingHoldActive() ? 1 : 0);
+  Serial.print(',');
+  Serial.print(gyroGetYawDeg(), 2);
+  Serial.print(',');
+  Serial.print(gyroGetTargetYawDeg(), 2);
+  Serial.print(',');
+  Serial.print(gyroGetHeadingErrorDeg(), 2);
+  Serial.print(',');
+  Serial.print(gyroGetCorrectionPwm());
+  Serial.print(',');
+  Serial.print(gyroGetFilteredZRateDps(), 2);
+  Serial.print(',');
+  Serial.println(gyroGetCorrectedZRateDps(), 2);
 }
 } // namespace
 
@@ -66,7 +98,7 @@ void setup()
   pirBegin();
   motorBegin();
 
-  Serial.println(F("time_ms,pir_ready,raw_adc,filtered_adc,baseline,deviation,slope,envelope,start_threshold,event_state,pir_class,motion,vehicle_state,lf_pwm,lr_pwm,rf_pwm,rr_pwm"));
+  Serial.println(F("time_ms,pir_ready,raw_adc,filtered_adc,baseline,deviation,slope,envelope,start_threshold,event_state,pir_class,motion,vehicle_state,lf_pwm,lr_pwm,rf_pwm,rr_pwm,pir_calibrating,pir_samples,pir_min,pir_max,pir_span,pir_calibration_elapsed_ms,gyro_ready,gyro_data_valid,gyro_hold,gyro_yaw_deg,gyro_target_yaw_deg,gyro_error_deg,gyro_correction_pwm,gyro_filtered_z_dps,gyro_corrected_z_dps"));
 }
 
 void loop()
@@ -78,21 +110,27 @@ void loop()
   alarmUpdate(vehicleState);
 
   const PirReading &pir = pirGetReading();
+  const PirCalibrationInfo calibration = pirGetCalibrationInfo();
   const MotorDebugInfo &motor = motorGetDebugInfo();
   const WaveMeasurement measurement = displayMeasurementFromMotor(motor);
 
-  oledShowStatus(measurement,
-                 vehicleState,
-                 pir.rawAdc,
-                 pir.motionDetected,
-                 alarmIsOutputOn());
+  // oledBegin() already leaves a startup screen on the display. During PIR
+  // calibration, skip full OLED refreshes so the 50 ms PIR sampler is not
+  // delayed by I2C display writes.
+  if (pir.ready)
+  {
+    oledShowStatus(measurement,
+                   vehicleState,
+                   pir.rawAdc,
+                   pir.motionDetected,
+                   alarmIsOutputOn());
+  }
 
   const uint32_t nowMs = millis();
-  if (vehicleState == VehicleState::STARTUP_WAIT &&
-      static_cast<uint32_t>(nowMs - lastPirReportMs) >=
+  if (static_cast<uint32_t>(nowMs - lastPirReportMs) >=
       PIR_REPORT_INTERVAL_MS)
   {
     lastPirReportMs = nowMs;
-    printPirReading(pir, motor, nowMs);
+    printPirReading(pir, calibration, motor, nowMs);
   }
 }

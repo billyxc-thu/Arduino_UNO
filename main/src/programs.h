@@ -152,11 +152,22 @@ struct PirReading
   bool ready;
 };
 
+struct PirCalibrationInfo
+{
+  bool active;
+  uint16_t sampleCount;
+  uint16_t minimum;
+  uint16_t maximum;
+  uint16_t span;
+  uint32_t elapsedMs;
+};
+
 // Begin a non-blocking five-second static calibration on A2.
 void pirBegin();
 void pirUpdate();
 bool pirReady();
 const PirReading &pirGetReading();
+PirCalibrationInfo pirGetCalibrationInfo();
 uint16_t pirGetStartThreshold();
 bool pirHasApproachThreat();
 
