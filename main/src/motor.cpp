@@ -66,9 +66,11 @@ constexpr float TRANSIENT_LOW_DROP_CM = 25.0F;
 constexpr float PEDESTRIAN_TREND_DELTA_CM = 3.0F;
 
 constexpr uint16_t WAVE_MEASUREMENT_INTERVAL_MS = 60;
-constexpr uint16_t RETREAT_MIN_TIME_MS = 1500;
+constexpr uint16_t RETREAT_RUN_TIME_MS = 2000;
+constexpr uint16_t POST_RETREAT_CRUISE_GUARD_MS = 2000;
 constexpr uint16_t PIR_REFRACTORY_MS = 0;
 constexpr uint16_t STOP_PIR_REFRACTORY_MS = 0;
+constexpr uint16_t STOP_PIR_IGNORE_TIMEOUT_MS = 3000;
 constexpr uint16_t DEBUG_INTERVAL_MS = 300;
 
 // Parking-mode ultrasonic timeouts are normal beyond roughly two meters. Keep
@@ -118,7 +120,9 @@ uint32_t stateEnteredMs = 0;
 uint32_t lastWaveMeasurementMs = 0;
 uint32_t lastDebugMs = 0;
 uint32_t retreatStartedMs = 0;
+uint32_t retreatCruiseGuardUntilMs = 0;
 bool motorInitialized = false;
+bool pirIgnoreLatched = false;
 
 float distanceWindow[3] = {};
 uint8_t distanceWindowCount = 0;
@@ -536,7 +540,9 @@ void updatePedestrianMotionFromDistance(bool distanceUpdated)
 {
   const PirReading &reading = pirGetReading();
 
-  if (!debugInfo.pirReady || reading.eventState == PirEventState::IDLE)
+  if (pirIgnoreLatched ||
+      !debugInfo.pirReady ||
+      reading.eventState == PirEventState::IDLE)
   {
     resetPedestrianMotionTrend();
     return;
@@ -581,21 +587,35 @@ void updatePedestrianMotionFromDistance(bool distanceUpdated)
 
 bool pirIdle()
 {
+  if (pirIgnoreLatched)
+    return true;
+
   const PirReading &reading = pirGetReading();
   return debugInfo.pirReady && reading.eventState == PirEventState::IDLE;
 }
 
 bool pirActive()
 {
+  if (pirIgnoreLatched)
+    return false;
+
   const PirReading &reading = pirGetReading();
   return debugInfo.pirReady && reading.eventState != PirEventState::IDLE;
 }
 
 bool pirStableForParking()
 {
+  if (pirIgnoreLatched)
+    return true;
+
   const PirReading &reading = pirGetReading();
   return debugInfo.pirReady &&
          reading.eventState != PirEventState::EVENT_ACTIVE;
+}
+
+bool effectivePirReady()
+{
+  return pirIgnoreLatched || pirReady();
 }
 
 bool pirRefractoryActive(uint32_t nowMs)
@@ -607,11 +627,6 @@ bool pirRefractoryActive(uint32_t nowMs)
           ? STOP_PIR_REFRACTORY_MS
           : PIR_REFRACTORY_MS;
   return static_cast<uint32_t>(nowMs - stateEnteredMs) < refractoryMs;
-}
-
-bool pirIdleForControl(uint32_t nowMs)
-{
-  return pirIdle() && !pirRefractoryActive(nowMs);
 }
 
 bool pirActiveForControl(uint32_t nowMs)
@@ -842,7 +857,7 @@ void printRetreatEntry()
 #if defined(ENABLE_MOTOR_SERIAL_OUTPUT)
   Serial.print(F("Motor retreat: level="));
   Serial.print(retreatText(currentRetreatLevel));
-  Serial.print(F(", mode=until_distance_stable_or_increasing"));
+  Serial.print(F(", mode=fixed_1_5s_then_cruise_guard"));
   Serial.print(F(", pwm="));
   Serial.print(debugInfo.lfCommandPwm); Serial.print(',');
   Serial.print(debugInfo.lrCommandPwm); Serial.print(',');
@@ -870,6 +885,9 @@ void transitionTo(VehicleState nextState,
   pedestrianStopConfirmCount = 0;
   pedestrianRetreatConfirmCount = 0;
   resetForwardTrimObserver();
+  if (nextState != VehicleState::CRUISE_FORWARD &&
+      nextState != VehicleState::PARKED)
+    retreatCruiseGuardUntilMs = 0;
 
   switch (nextState)
   {
@@ -964,10 +982,29 @@ bool forceCruiseOnFarDistance()
          farCruiseCount >= FORCE_CRUISE_FAR_COUNT;
 }
 
-bool retreatMinTimeElapsed(uint32_t nowMs)
+bool retreatRunTimeElapsed(uint32_t nowMs)
 {
   return static_cast<uint32_t>(nowMs - retreatStartedMs) >=
-         RETREAT_MIN_TIME_MS;
+         RETREAT_RUN_TIME_MS;
+}
+
+void startPostRetreatCruiseGuard(uint32_t nowMs)
+{
+  retreatCruiseGuardUntilMs =
+      static_cast<uint32_t>(nowMs + POST_RETREAT_CRUISE_GUARD_MS);
+}
+
+bool postRetreatCruiseGuardActive(uint32_t nowMs)
+{
+  return retreatCruiseGuardUntilMs != 0 &&
+         static_cast<int32_t>(retreatCruiseGuardUntilMs - nowMs) > 0;
+}
+
+bool stopPirIgnoreTimeoutElapsed(uint32_t nowMs)
+{
+  return vehicleState == VehicleState::PEDESTRIAN_STOP &&
+         static_cast<uint32_t>(nowMs - stateEnteredMs) >=
+             STOP_PIR_IGNORE_TIMEOUT_MS;
 }
 
 void printDebugIfDue(uint32_t nowMs)
@@ -1076,12 +1113,14 @@ void motorBegin()
   pendingTransientLowDistance = false;
   parkingReleaseCount = 0;
   farCruiseCount = 0;
+  pirIgnoreLatched = false;
   pedestrianTrendReferenceValid = false;
   pedestrianTrendReferenceCm = 0.0F;
   stateEnteredMs = millis();
   lastWaveMeasurementMs = 0;
   lastDebugMs = 0;
   retreatStartedMs = 0;
+  retreatCruiseGuardUntilMs = 0;
   lastTransitionReason = F("motorBegin");
   motorInitialized = true;
 
@@ -1116,9 +1155,9 @@ void motorUpdate()
   serviceGyroForVehicleState();
   pirUpdate();
 
-  debugInfo.pirReady = pirReady();
+  debugInfo.pirReady = effectivePirReady();
   const bool distanceUpdated = updateDistanceIfDue(nowMs);
-  debugInfo.pirReady = pirReady();
+  debugInfo.pirReady = effectivePirReady();
   updatePedestrianMotionFromDistance(distanceUpdated);
   debugInfo.pirThreat =
       debugInfo.pirReady &&
@@ -1133,6 +1172,7 @@ void motorUpdate()
   if (forceCruise &&
       vehicleState != VehicleState::STARTUP_WAIT &&
       vehicleState != VehicleState::CRUISE_FORWARD &&
+      vehicleState != VehicleState::PEDESTRIAN_RETREAT &&
       vehicleState != VehicleState::SENSOR_FAULT_STOP)
   {
     transitionTo(VehicleState::CRUISE_FORWARD,
@@ -1161,7 +1201,7 @@ void motorUpdate()
   case VehicleState::CRUISE_FORWARD:
     serviceForwardTrimCorrection(nowMs);
     driveForward();
-    if (sensorFaultActive())
+    if (!postRetreatCruiseGuardActive(nowMs) && sensorFaultActive())
     {
       transitionTo(VehicleState::SENSOR_FAULT_STOP,
                    F("ultrasonic timeout fault"),
@@ -1172,17 +1212,6 @@ void motorUpdate()
       pedestrianStopConfirmCount = 0;
       pedestrianRetreatConfirmCount = 0;
       break;
-    }
-    else if (pirActiveForControl(nowMs))
-    {
-      pedestrianRetreatConfirmCount = 0;
-      if (validDistanceUpdated(distanceUpdated) &&
-          stopDistanceConfirmed(true, true))
-      {
-        transitionTo(VehicleState::PEDESTRIAN_STOP,
-                     F("PIR active inside stop range x3"),
-                     nowMs);
-      }
     }
     else if (parkingConfirmed(nowMs))
     {
@@ -1201,6 +1230,22 @@ void motorUpdate()
                    F("wall too close; stop without reverse"),
                    nowMs);
     }
+    else if (postRetreatCruiseGuardActive(nowMs))
+    {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
+    }
+    else if (pirActiveForControl(nowMs))
+    {
+      pedestrianRetreatConfirmCount = 0;
+      if (validDistanceUpdated(distanceUpdated) &&
+          stopDistanceConfirmed(true, true))
+      {
+        transitionTo(VehicleState::PEDESTRIAN_STOP,
+                     F("PIR active inside stop range x3"),
+                     nowMs);
+      }
+    }
     else
     {
       pedestrianStopConfirmCount = 0;
@@ -1214,6 +1259,18 @@ void motorUpdate()
     {
       transitionTo(VehicleState::SENSOR_FAULT_STOP,
                    F("ultrasonic timeout fault"),
+                   nowMs);
+      break;
+    }
+    if (stopPirIgnoreTimeoutElapsed(nowMs))
+    {
+      pirIgnoreLatched = true;
+      debugInfo.pirReady = true;
+      resetPedestrianMotionTrend();
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
+      transitionTo(VehicleState::CRUISE_FORWARD,
+                   F("STOP >3s; ignore PIR"),
                    nowMs);
       break;
     }
@@ -1271,38 +1328,33 @@ void motorUpdate()
 
   case VehicleState::PEDESTRIAN_RETREAT:
     driveBackward(currentRetreatLevel);
-    if (!retreatMinTimeElapsed(nowMs))
-      break;
-    if (pirRefractoryActive(nowMs))
+    if (!retreatRunTimeElapsed(nowMs))
       break;
 
-    if (pirIdleForControl(nowMs))
-    {
-      transitionTo(VehicleState::PEDESTRIAN_STOP,
-                   F("PIR idle; stop retreat"),
-                   nowMs);
-    }
-    else if (distanceNull(distanceUpdated))
-    {
-      transitionTo(VehicleState::PEDESTRIAN_STOP,
-                   F("PIR active and ultrasonic NULL"),
-                   nowMs);
-    }
-    else if (distanceUpdated &&
-             debugInfo.pedestrianMotion != PedestrianMotion::APPROACH)
-    {
-      transitionTo(VehicleState::PEDESTRIAN_STOP,
-                   debugInfo.pedestrianMotion == PedestrianMotion::DEPART
-                       ? F("distance increasing; stop retreat")
-                       : F("distance stable; stop retreat"),
-                   nowMs);
-    }
+    startPostRetreatCruiseGuard(nowMs);
+    pedestrianStopConfirmCount = 0;
+    pedestrianRetreatConfirmCount = 0;
+    transitionTo(VehicleState::CRUISE_FORWARD,
+                 F("retreat 1.5s complete"),
+                 nowMs);
     break;
 
   case VehicleState::PARKED:
     stopAllMotors();
     if (pirRefractoryActive(nowMs))
       break;
+    if (postRetreatCruiseGuardActive(nowMs))
+    {
+      pedestrianStopConfirmCount = 0;
+      pedestrianRetreatConfirmCount = 0;
+      if (parkingReleaseConfirmed())
+      {
+        transitionTo(VehicleState::CRUISE_FORWARD,
+                     F("parking release during retreat guard"),
+                     nowMs);
+      }
+      break;
+    }
 
     if (pirActiveForControl(nowMs))
     {

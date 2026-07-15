@@ -13,7 +13,6 @@ constexpr uint8_t SCREEN_COLUMNS = 128;
 constexpr uint8_t SH1106_COLUMN_OFFSET = 2;
 constexpr uint8_t FONT_WIDTH = 5;
 constexpr uint8_t GLYPH_ADVANCE = 6;
-constexpr uint8_t BIG_GLYPH_ADVANCE = GLYPH_ADVANCE * 2;
 constexpr uint8_t SCREEN_HEIGHT_PIXELS = SCREEN_PAGES * 8;
 constexpr uint8_t DATA_BLOCK_BYTES = 16;
 constexpr uint32_t DISTANCE_DISPLAY_INTERVAL_MS = 300;
@@ -121,7 +120,6 @@ const uint8_t SH1106_INIT[] PROGMEM = {
 bool displayReady = false;
 uint8_t displayAddress = OLED_PRIMARY_ADDRESS;
 uint8_t textRowPixels[SCREEN_COLUMNS] = {};
-uint8_t textRowPixelsLower[SCREEN_COLUMNS] = {};
 uint8_t dataBytesInBlock = 0;
 bool dataBlockOpen = false;
 bool dataInverted = false;
@@ -283,20 +281,6 @@ bool beginTextRow(uint8_t y, bool inverted = false)
   return true;
 }
 
-bool beginBigTextRow(uint8_t page)
-{
-  if (page >= SCREEN_PAGES - 1)
-    return false;
-
-  dataInverted = false;
-  for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
-  {
-    textRowPixels[column] = 0;
-    textRowPixelsLower[column] = 0;
-  }
-  return true;
-}
-
 bool writeTextCharAt(char value, uint8_t columnOffset)
 {
   if (columnOffset >= SCREEN_COLUMNS)
@@ -311,51 +295,6 @@ bool writeTextCharAt(char value, uint8_t columnOffset)
         pgm_read_byte(FONT_5X7 + glyphOffset + i);
   if (columnOffset + FONT_WIDTH < SCREEN_COLUMNS)
     textRowPixels[columnOffset + FONT_WIDTH] = 0;
-  return true;
-}
-
-bool writeBigTextCharAt(char value, uint8_t columnOffset)
-{
-  if (columnOffset >= SCREEN_COLUMNS)
-    return false;
-  if (columnOffset + BIG_GLYPH_ADVANCE > SCREEN_COLUMNS)
-    return false;
-
-  const uint16_t glyphOffset =
-      static_cast<uint16_t>(fontIndexFor(value)) * FONT_WIDTH;
-  for (uint8_t glyphColumn = 0; glyphColumn < FONT_WIDTH; ++glyphColumn)
-  {
-    const uint8_t glyphBits =
-        pgm_read_byte(FONT_5X7 + glyphOffset + glyphColumn);
-    uint8_t upper = 0;
-    uint8_t lower = 0;
-
-    for (uint8_t sourceRow = 0; sourceRow < 7; ++sourceRow)
-    {
-      if ((glyphBits & (1U << sourceRow)) == 0)
-        continue;
-
-      const uint8_t targetRow = static_cast<uint8_t>(sourceRow * 2U);
-      if (targetRow < 8)
-      {
-        upper |= static_cast<uint8_t>(1U << targetRow);
-        upper |= static_cast<uint8_t>(1U << (targetRow + 1U));
-      }
-      else
-      {
-        const uint8_t lowerRow = static_cast<uint8_t>(targetRow - 8U);
-        lower |= static_cast<uint8_t>(1U << lowerRow);
-        lower |= static_cast<uint8_t>(1U << (lowerRow + 1U));
-      }
-    }
-
-    const uint8_t scaledColumn =
-        static_cast<uint8_t>(columnOffset + glyphColumn * 2U);
-    textRowPixels[scaledColumn] = upper;
-    textRowPixels[scaledColumn + 1U] = upper;
-    textRowPixelsLower[scaledColumn] = lower;
-    textRowPixelsLower[scaledColumn + 1U] = lower;
-  }
   return true;
 }
 
@@ -374,31 +313,7 @@ uint8_t writeFlashTextAt(const __FlashStringHelper *text, uint8_t column)
   return column;
 }
 
-uint8_t writeBigFlashTextAt(const __FlashStringHelper *text, uint8_t column)
-{
-  const char *cursor = reinterpret_cast<const char *>(text);
-  char value = static_cast<char>(pgm_read_byte(cursor));
-  while (value != '\0' && column < SCREEN_COLUMNS)
-  {
-    if (!writeBigTextCharAt(value, column))
-      return column;
-    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
-    ++cursor;
-    value = static_cast<char>(pgm_read_byte(cursor));
-  }
-  return column;
-}
-
-uint8_t decimalDigitCount(uint16_t value)
-{
-  if (value >= 100)
-    return 3;
-  if (value >= 10)
-    return 2;
-  return 1;
-}
-
-uint8_t writeBigUnsignedAt(uint16_t value, uint8_t column)
+uint8_t writeUnsignedAt(uint16_t value, uint8_t column)
 {
   char digits[5];
   uint8_t count = 0;
@@ -410,11 +325,20 @@ uint8_t writeBigUnsignedAt(uint16_t value, uint8_t column)
 
   while (count > 0)
   {
-    if (!writeBigTextCharAt(digits[--count], column))
+    if (!writeTextCharAt(digits[--count], column))
       return column;
-    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
+    column = static_cast<uint8_t>(column + GLYPH_ADVANCE);
   }
   return column;
+}
+
+uint8_t decimalDigitCount(uint16_t value)
+{
+  if (value >= 100)
+    return 3;
+  if (value >= 10)
+    return 2;
+  return 1;
 }
 
 bool writePixelWindow(uint8_t page,
@@ -437,22 +361,6 @@ bool writePixelWindow(uint8_t page,
   const bool ok = flushDataBlock();
   dataInverted = false;
   return ok;
-}
-
-bool writeBigPixelWindow(uint8_t page,
-                         uint8_t startColumn,
-                         uint8_t columnCount)
-{
-  if (!writePixelWindow(page, startColumn, columnCount, false))
-    return false;
-
-  for (uint8_t column = 0; column < SCREEN_COLUMNS; ++column)
-    textRowPixels[column] = textRowPixelsLower[column];
-
-  return writePixelWindow(static_cast<uint8_t>(page + 1U),
-                          startColumn,
-                          columnCount,
-                          false);
 }
 
 uint8_t flashTextLength(const __FlashStringHelper *text)
@@ -509,7 +417,7 @@ bool drawStatusArea(VehicleState vehicleState, bool inverted)
 
 bool drawCenteredDistanceArea(float distanceCm)
 {
-  if (!beginBigTextRow(DISTANCE_PAGE))
+  if (!beginTextRow(static_cast<uint8_t>(DISTANCE_PAGE * 8U)))
     return false;
 
   uint8_t textLength = 0;
@@ -519,8 +427,8 @@ bool drawCenteredDistanceArea(float distanceCm)
     textLength = 7; // "NULL CM"
     textColumn = static_cast<uint8_t>(
         DISTANCE_AREA_START +
-        (DISTANCE_AREA_COLUMNS - textLength * BIG_GLYPH_ADVANCE) / 2U);
-    writeBigFlashTextAt(F("NULL CM"), textColumn);
+        (DISTANCE_AREA_COLUMNS - textLength * GLYPH_ADVANCE) / 2U);
+    writeFlashTextAt(F("NULL CM"), textColumn);
   }
   else
   {
@@ -535,19 +443,20 @@ bool drawCenteredDistanceArea(float distanceCm)
     textLength = static_cast<uint8_t>(decimalDigitCount(whole) + 5U);
     textColumn = static_cast<uint8_t>(
         DISTANCE_AREA_START +
-        (DISTANCE_AREA_COLUMNS - textLength * BIG_GLYPH_ADVANCE) / 2U);
+        (DISTANCE_AREA_COLUMNS - textLength * GLYPH_ADVANCE) / 2U);
 
-    uint8_t column = writeBigUnsignedAt(whole, textColumn);
-    writeBigTextCharAt('.', column);
-    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
-    writeBigTextCharAt(static_cast<char>('0' + (tenths % 10U)), column);
-    column = static_cast<uint8_t>(column + BIG_GLYPH_ADVANCE);
-    writeBigFlashTextAt(F(" CM"), column);
+    uint8_t column = writeUnsignedAt(whole, textColumn);
+    writeTextCharAt('.', column);
+    column = static_cast<uint8_t>(column + GLYPH_ADVANCE);
+    writeTextCharAt(static_cast<char>('0' + (tenths % 10U)), column);
+    column = static_cast<uint8_t>(column + GLYPH_ADVANCE);
+    writeFlashTextAt(F(" CM"), column);
   }
 
-  const bool ok = writeBigPixelWindow(DISTANCE_PAGE,
-                                      DISTANCE_AREA_START,
-                                      DISTANCE_AREA_COLUMNS);
+  const bool ok = writePixelWindow(DISTANCE_PAGE,
+                                   DISTANCE_AREA_START,
+                                   DISTANCE_AREA_COLUMNS,
+                                   false);
   if (ok)
     distanceAreaDrawn = true;
   return ok;
